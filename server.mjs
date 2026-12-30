@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSy
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
-import { apifyBalance } from './apify.mjs';
+import { apifyBalance, availableApifyTokens } from './apify.mjs';
 import { apply, fileKind, asksCaptcha, isManualSite } from './form.mjs';
 import { config, currentEngine, DATA, engines, installed, saveChoices, db, getJob, log, path, ROOT, run, update } from './lib.mjs';
 import { allowed, jobFiles, prepare, waiting } from './prepare.mjs';
@@ -255,6 +255,11 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
         return send(200, { ok: true });
       }
       if (url.pathname === '/api/use-apify') { saveChoices({ apify: body.on === true }); return send(200, { on: body.on === true }); }
+      if (url.pathname === '/api/apify-token') {
+        if (!Number.isInteger(body.token) || !availableApifyTokens().includes(body.token)) throw new Error('Choose an available Apify token');
+        saveChoices({ apifyToken: body.token });
+        return send(200, { token: body.token });
+      }
       if (url.pathname === '/api/auto-off') { auto = null; return send(200, { ok: true }); }
       if (url.pathname === '/api/sheet') { writeSheet(); await openSheet(); return send(200, { ok: true }); }
       if (url.pathname === '/api/finish') {

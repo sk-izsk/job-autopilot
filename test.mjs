@@ -211,6 +211,22 @@ test('Apify balance shows the token in use, never the token itself', async () =>
   assert.deepEqual(b, [{ token: 1, problem: 'rejected', inUse: false }, { token: 2, left: 3.75, total: 5, resets: '2027-01-09T23:59:59.999Z', inUse: true }, { token: 3, problem: 'could not check', inUse: false }]);
   assert.ok(!JSON.stringify(b).includes('secret')); assert.deepEqual(await apifyBalance([]), []);
 });
+test('the chosen Apify token is saved and becomes the first token used', async () => {
+  const { saveChoices } = await import('./lib.mjs');
+  const { apifyBalance, callWith, preferredTokens, tokenEntriesIn } = await import('./apify.mjs');
+  const entries = tokenEntriesIn('APIFY_TOKEN=a\nAPIFY_TOKEN_2=\nAPIFY_TOKEN_3=c');
+  assert.deepEqual(entries, [{ token: 1, value: 'a' }, { token: 3, value: 'c' }]);
+  saveChoices({ apifyToken: 3 });
+  assert.equal(JSON.parse(readFileSync(join(process.env.AUTOPILOT_DATA, 'choices.json'), 'utf8')).apifyToken, 3);
+  assert.equal(config.apifyToken, 3);
+  const order = preferredTokens(entries), sent = [];
+  await callWith(order, async token => { sent.push(token); return { ok: token === 'a', status: token === 'a' ? 200 : 401, json: async () => [] }; });
+  assert.deepEqual(sent, ['c', 'a'], 'only a rejected chosen token falls back');
+  const balance = await apifyBalance(entries, async () => ({ ok: true, json: async () => ({ data: { current: { monthlyUsageUsd: 1 }, limits: { maxMonthlyUsageUsd: 5 }, monthlyUsageCycle: { endAt: '2027-01-09T23:59:59.999Z' } } }) }));
+  assert.equal(balance.find(x => x.inUse)?.token, 3);
+  assert.ok(!JSON.stringify(balance).includes('"value"'));
+  saveChoices({ apifyToken: 1 });
+});
 test('LinkedIn looks back a day after a recent run, a week otherwise', async () => {
   const { howFar } = await import('./sources/linkedin.mjs'), c = { datePosted: 'r604800', limitPerSearch: 50, limitPerDailySearch: 25 }, now = Date.now(), ago = h => howFar(c, now - h * 36e5, now);
   const day = r => ({ limit: 25, urlParam: [{ key: 'f_TPR', value: r }] }), week = { limit: 50, datePosted: 'r604800' };
