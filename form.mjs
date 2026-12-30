@@ -235,7 +235,7 @@ export async function fillForm(page, { frame, fields }, answers, files) {
         const texts = await opts.allTextContents();
         let i = texts.findIndex(t => same(t, v));
         const country = v.split(',').at(-1).trim();
-        if (place && !texts.length && country !== v) { // "Location" can also mean the country you live in
+        if (place && !texts.length && country !== v && !/city|town|ville\b/i.test(f.label)) { // "Location" can also mean the country you live in, "City" cannot
           await at(f).fill(''); await at(f).pressSequentially(country, { delay: 50 }); await found();
           const j = (await opts.allTextContents()).findIndex(t => same(t, country));
           if (j >= 0) { await opts.nth(j).click(); continue; }
@@ -274,8 +274,20 @@ async function buttonsLike(frame, what) {
   const names = await all.evaluateAll(els => els.map(e => e.disabled ? '' : (e.textContent || e.value || '').replace(/\s+/g, ' ').trim()));
   return names.flatMap((t, i) => what.test(t) ? [all.nth(i)] : []);
 }
-// Some pages keep an "Apply" link next to "Submit application". The one that says submit is the real one.
-async function submitsIn(frame) { const all = await buttonsLike(frame, SUBMITS), named = all.length > 1 ? await buttonsLike(frame, /^submit( (your )?application)?$/i) : []; return named.length === 1 ? named : all; }
+/** The buttons that can send the application. Those of another form, such as feedback or a newsletter, never count. */
+async function submitsIn(frame) {
+  const all = await buttonsLike(frame, SUBMITS);
+  // The application is the form with the resume upload, or else the one with the most fields. Some sites use no form element at all.
+  const where = await Promise.all(all.map(b => b.evaluate(e => {
+    const count = new Map(); for (const f of document.querySelectorAll('[data-ap]')) { const o = f.closest('form'); count.set(o, (count.get(o) || 0) + (f.matches('input[type=file]') || f.querySelector('input[type=file]') ? 100 : 1)); }
+    const main = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null, mine = e.form || e.closest('form');
+    return { ours: !!main && mine === main, loose: !mine, text: (e.textContent || e.value || '').replace(/\s+/g, ' ').trim() };
+  })));
+  const pick = test => all.filter((_, i) => test(where[i])), ours = pick(w => w.ours);
+  // Inside the application form, "Submit" beats an "Apply" link. Outside any form only the full words do.
+  const hits = ours.length ? ours : pick(w => w.loose), named = pick(w => ours.length ? w.ours && /^submit/i.test(w.text) : w.loose && /^submit (your )?application$/i.test(w.text));
+  return named.length === 1 ? named : hits;
+}
 const idOf = f => `${f.key}|${f.label}`;
 let windows = 0;
 

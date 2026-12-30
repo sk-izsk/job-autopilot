@@ -50,6 +50,11 @@ const site = createServer((req, res) => {
   if (req.url === '/silent') return res.end(FORM('<p role="alert" id="al"></p>').replace('<form ', '<form onsubmit="al.textContent=\'Something went wrong\';return false" '));
   if (req.url === '/attachments') return res.end(FORM('<label for="more">Additional Attachments</label><p>Cover Letter, Portfolio, Projects, etc</p><input id="more" type="file" name="more">'));
   if (req.url === '/two-buttons') return res.end(FORM().replace('<h1>', '<button type="button">Apply</button><h1>'));
+  const SEND = '<button type="submit">Submit application</button></form>', FEEDBACK = '<form onsubmit="event.preventDefault(); document.body.innerHTML = \'Thank you for your submission\'"><label for="fb">Feedback</label><textarea id="fb"></textarea><button>Submit</button></form>';
+  if (req.url === '/feedback') return res.end(FORM().replace(SEND, '<button type="submit">Apply</button></form>' + FEEDBACK));
+  if (req.url === '/feedback-only') return res.end(FORM().replace(SEND, '</form>' + FEEDBACK));
+  if (req.url === '/loose') return res.end(FORM().replace(SEND, '</form><button type="button">Apply</button><button type="button">Submit</button>'));
+  if (req.url === '/city-country') return res.end(FORM('<label for="loc">City *</label><input id="loc" role="combobox" name="loc" required autocomplete="off"><ul id="cs"></ul>').replace('</form>', `</form><script>loc.oninput = () => cs.innerHTML = ['Canada', 'France'].filter(c => loc.value && c.startsWith(loc.value)).map(c => '<li role="option">' + c + '</li>').join(''); cs.onclick = e => { loc.value = e.target.textContent; cs.innerHTML = ''; }</script>`));
   if (req.url === '/country') return res.end(FORM('<label for="loc">Location *</label><input id="loc" role="combobox" name="loc" required autocomplete="off"><ul id="cs"></ul>').replace('</form>', `</form><script>loc.oninput = () => cs.innerHTML = ['Canada', 'France'].filter(c => loc.value && c.startsWith(loc.value)).map(c => '<li role="option">' + c + '</li>').join(''); cs.onclick = e => { loc.value = e.target.textContent; cs.innerHTML = ''; }</script>`));
   if (req.url === '/used') return res.end(FORM().replace('action="/submit"', 'action="/refuse"'));
   if (req.url === '/refuse') { req.resume(); return res.end(page('<p>This email address has already been used to apply.</p>')); }
@@ -341,6 +346,18 @@ test('the cover letter goes into an additional attachments box, required or not'
 test('presses "Submit application" when the page also has an Apply button', async () => {
   const n = received.length, r = await apply({ url: `${base}/two-buttons`, answers, files: { resume }, submit: true, waitForPerson: 2000 });
   assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1);
+});
+test('never presses the Submit of another form, and asks when it cannot tell', async () => {
+  const go = p => apply({ url: `${base}${p}`, answers, files: { resume }, submit: true, waitForPerson: 1500 }), n = received.length;
+  const r = await go('/feedback'); assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1, 'the application itself was sent'); assert.ok(received.at(-1).includes('test@example.com'));
+  // The only Submit belongs to the feedback form, or two loose buttons both look right: a person decides.
+  for (const p of ['/feedback-only', '/loose']) { const states = []; const x = await apply({ url: `${base}${p}`, answers, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) }); assert.equal(x.status, 'unconfirmed', p); assert.match(states.join(), /which button/, p); }
+  assert.equal(received.length, n + 1);
+});
+test('a City box never gets the country', async () => {
+  const states = [], n = received.length;
+  const r = await apply({ url: `${base}/city-country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) });
+  assert.equal(r.status, 'unconfirmed'); assert.match(states.join(), /Not filled: City/); assert.equal(received.length, n);
 });
 test('a Location box that lists countries gets the country', async () => {
   const n = received.length, r = await apply({ url: `${base}/country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 2000 });
