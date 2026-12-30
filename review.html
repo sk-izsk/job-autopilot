@@ -28,7 +28,7 @@ fieldset { border: 0; padding: 0; margin: 20px 0; } legend { font-weight: 600; p
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick { display: flex; gap: 10px; align-items: start; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; font-weight: 400; }
 .pick:has(:checked) { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); } .pick:has(:disabled) { opacity: .5; cursor: default; }
-.picks > label[for] { flex-basis: 100%; margin: 0; font-weight: 400; color: var(--dim); } .picks > input[type=number] { width: 100px; }
+.picks > label[for] { flex-basis: 100%; margin: 0; font-weight: 400; color: var(--dim); } .picks > input[type=number] { width: 100px; } .picks > p { flex-basis: 100%; margin: 0; } [hidden] { display: none !important; }
 .pick input[type] { flex: none; width: auto; accent-color: var(--go); margin: 4px 0 0; } .pick small { display: block; color: var(--dim); }
 ul.all { list-style: none; padding: 0; } ul.all li { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; } ul.all .pick { flex: 1; margin: 0; } ul.all .row { margin: 0; } ul.all .need { color: var(--warn); }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; } .two label { margin-top: 8px; }
@@ -55,6 +55,9 @@ form.link { display: flex; gap: 6px; } form.link input { width: 220px; }
 .last { margin-top: 6px; } .last button { padding: 3px 10px; }
 header { flex-wrap: wrap; } #info { white-space: nowrap; }
 @media (max-width: 800px) { #info { white-space: normal; } }
+.wide { overflow-x: auto; margin: 20px 0; } main > .wide { max-width: 980px; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } caption { text-align: left; font-weight: 600; margin-bottom: 6px; }
+th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } th { font-size: 13px; color: var(--dim); } th:first-child, td:first-child { text-align: left; white-space: normal; }
+main [aria-pressed=true] { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); }
 </style>
 <header>
   <h1>Job applications</h1><span id="info" role="status"></span>
@@ -63,6 +66,7 @@ header { flex-wrap: wrap; } #info { white-space: nowrap; }
   <button id="new" hidden>Find new jobs</button>
   <label id="use-apify" title="Untick to search without Apify"><input type="checkbox" checked aria-label="Use Apify for searching"></label>
   <details id="apify"><summary>Apify</summary><ul></ul></details>
+  <button id="usage">Token use</button>
   <button id="sheet">Open spreadsheet</button>
   <button id="finish">Finish and close</button>
   <div id="work" hidden><div><span><strong id="pct"></strong> <span id="step"></span></span><span id="time" class="dim"></span></div><progress aria-labelledby="step"></progress></div>
@@ -76,7 +80,7 @@ const GROUPS = [['needs_you', 'Needs your answer'], ['your_turn', 'Finish in the
 // A written job without a form I can fill is yours to send.
 const byHand = j => j.status === 'manual' || (j.status === 'ready' && !j.canSubmit), place = j => byHand(j) ? 'manual' : j.status;
 // The open job is in the address (#717), so a reload, a bookmark and the Back button all return to it.
-const fromAddress = () => { const h = location.hash.slice(1); return h === 'all' ? h : Number(h) || null; };
+const fromAddress = () => { const h = location.hash.slice(1); return h === 'all' || h === 'usage' ? h : Number(h) || null; };
 let jobs = [], current = fromAddress(), shown = '', timer;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 function toast(t) { $('#toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('#toast').textContent = '', 7000); }
@@ -138,7 +142,7 @@ const dayName = d => new Date(`${d}T12:00`).toLocaleDateString('en-CA', { weekda
 async function refresh() {
   let d; try { d = await api('/api/jobs'); } catch (e) { work = null; $('#work').hidden = true; $('#info').textContent = e.code ? e.message : 'Stopped. Run jobpilot in the terminal to start again.'; return; }
   jobs = d.jobs;
-  if (current && current !== 'all' && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
+  if (current && !['all', 'usage'].includes(current) && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
   if (current !== fromAddress()) history.pushState(null, '', current ? `#${current}` : location.pathname);
   if (document.activeElement !== $('#day')) $('#day').value = day ?? today();
   $('#any-day').textContent = day === '' ? 'Today' : 'All days'; $('#any-day').setAttribute('aria-pressed', day === '');
@@ -158,7 +162,7 @@ async function refresh() {
   nav.scrollTop = top; if (focused) nav.querySelector(`[data-id="${focused}"]`)?.focus();
   busy = d.running;
   $('#new').hidden = !current || busy; $('#stop-auto').hidden = !d.auto;
-  const j = jobs.find(j => j.id === current), key = j ? [j.id, j.status, j.message, j.emailStatus, j.outcome, j.email_to, j.looking].join('|') : current === 'all' ? `all ${complete().map(j => j.id)}` : `start ${busy}`;
+  const j = jobs.find(j => j.id === current), key = j ? [j.id, j.status, j.message, j.emailStatus, j.outcome, j.email_to, j.looking].join('|') : current === 'all' ? `all ${complete().map(j => j.id)}` : current === 'usage' ? `usage ${span} ${Math.floor(Date.now() / 15_000)}` : `start ${busy}`;
   if (key !== shown) { shown = key; draw(j); } // redraw only on real changes, so typing is never lost
 }
 
@@ -199,7 +203,7 @@ function drawAll(m) {
   const go = btn('', async () => {
     const ids = rows.filter(r => r.box.checked).map(r => Number(r.box.value));
     if (!ids.length) return toast('Tick at least one job');
-    try { const r = await api('/api/send-all', { ids }); current = null; shown = ''; toast(`Sending ${r.sending}, one at a time.${r.failed.length ? ` Not sent: ${r.failed.join('; ')}` : ''}`); await refresh(); } catch (e) { toast(e.message); }
+    try { const r = await api('/api/send-all', { ids }); current = null; shown = ''; toast(`Sending ${r.sending}. A window that needs you stays open.${r.failed.length ? ` Not sent: ${r.failed.join('; ')}` : ''}`); await refresh(); } catch (e) { toast(e.message); }
   }, 'go');
   const count = () => { const n = rows.filter(r => r.box.checked).length; go.textContent = `Send ${n} application${n === 1 ? '' : 's'}`; };
   for (const r of rows) r.box.onchange = count; count();
@@ -211,31 +215,41 @@ async function drawStart(m) {
   let o; try { o = await api('/api/options'); } catch { return m.replaceChildren(el('p', { className: 'dim', textContent: 'Pick a job on the left. To start a new run, press Finish and close, then run jobpilot again.' })); }
   if (current || busy) return;
   const form = el('form'), val = n => form.querySelector(`[name=${n}]:checked`)?.value, kinds = () => [...form.querySelectorAll('[name=profile]:checked')].map(c => c.value);
-  const models = el('div'), found = p => `${o.waiting[p].scored} ready to write, ${o.waiting[p].fresh} not scored yet`, limits = [3, 10, 20, 30, 50], many = el('input', { type: 'number', id: 'limit', min: 1, max: 200, step: 1, required: true, value: o.limit });
+  const models = el('div'), found = p => `${o.waiting[p].fresh} found but not scored yet`, limits = [3, 10, 20, 30, 50], many = el('input', { type: 'number', id: 'limit', min: 1, max: 200, step: 1, required: true, value: o.limit }), low = el('input', { type: 'number', id: 'min-score', min: 0, max: 100, step: 1, required: true, value: o.minScore }), enough = el('p', { className: 'dim' });
+  const again = pick('checkbox', 'again', 'yes', false, 'Search again anyway', `${o.recent} sources were searched in the last few hours and would be skipped`); again.hidden = !o.recent; enough.setAttribute('role', 'status');
+  const good = () => o.scored.filter(j => kinds().includes(j.profile) && j.score >= (j.own ?? Number(low.value)) && (!j.us || val('usRemote') === 'yes')).length, own = Object.entries(o.ownCutoffs || {}).map(([k, v]) => `${k} jobs count from ${v}`).join(', ');
   const estimate = el('p', { className: 'dim' }), go = el('button', { className: 'go', textContent: 'Start' }), problem = el('p', { className: 'need' }); problem.setAttribute('role', 'alert');
   const level = (e, name, title, note) => {
     const id = `${name}-model`, list = e.models.includes(e[name].model) || !e.models.length ? e.models : [e[name].model, ...e.models];
-    const model = list.length ? el('select', { id, name: id }, ...list.map(v => el('option', { value: v, textContent: v }))) : el('input', { id, name: id, placeholder: 'Your default model' }); model.value = e[name].model;
+    const newest = v => e.name === 'claude' && /^[a-z]+$/.test(v) ? `${v} (always the newest)` : v;
+    const model = list.length ? el('select', { id: `${id}-list` }, ...list.map(v => el('option', { value: v, textContent: newest(v) })), el('option', { value: '', textContent: 'Another version...' })) : null;
+    // What is sent is always this box. It only shows when the version is not in the list.
+    const typed = el('input', { id, name: id, value: e[name].model, placeholder: model ? 'Exact model name' : 'Your default model' });
+    if (model) { model.value = e[name].model; typed.hidden = true; typed.setAttribute('aria-label', `${title}: exact model name`); model.onchange = () => { typed.value = model.value; typed.hidden = !!model.value; typed.required = !model.value; if (!model.value) typed.focus(); }; }
     const effort = el('select', { id: `${name}-effort`, name: `${name}-effort` }, ...o.efforts.map(v => el('option', { value: v, textContent: v || 'default' }))); effort.value = e[name].effort;
-    return el('div', {}, el('strong', { textContent: title }), el('div', { className: 'dim', textContent: note }), el('label', { htmlFor: id, textContent: 'Model' }), model, el('label', { htmlFor: `${name}-effort`, textContent: 'Effort' }), effort);
+    return el('div', {}, el('strong', { textContent: title }), el('div', { className: 'dim', textContent: note }), el('label', { htmlFor: model ? `${id}-list` : id, textContent: 'Model version' }), model, typed, el('label', { htmlFor: `${name}-effort`, textContent: 'Effort' }), effort);
   };
   const showModels = () => { const e = o.engines.find(x => x.name === val('engine')); if (e) models.replaceChildren(el('div', { className: 'two' }, level(e, 'light', 'Simple work', 'First look, web lookups'), level(e, 'strong', 'Important work', 'Scoring, resumes, cover letters'))); };
   const update = () => {
-    const n = Number(many.value) || 1, min = Math.round((val('search') === 'yes' ? 15 : 0) + 5 + Math.ceil(n / 2) * 5.5), time = min < 60 ? `${min} minutes` : `${Math.floor(min / 60)} h ${min % 60} min`;
+    const n = Number(many.value) || 1, min = Math.round((val('run') === 'full' ? 15 : 0) + (val('run') === 'write' ? 1 : 5) + Math.ceil(n / 2) * 5.5), time = min < 60 ? `${min} minutes` : `${Math.floor(min / 60)} h ${min % 60} min`;
     const next = o.switchTo.filter(x => x !== val('engine')).map(x => NAMES[x])[0];
-    estimate.textContent = `Up to ${n} applications, roughly ${time}. ${next ? `If ${NAMES[val('engine')]} hits its limit, ${next} continues.` : ''}`;
+    again.hidden = !o.recent || val('run') !== 'full';
+    const g = good();
+    enough.textContent = `${g} waiting job${g === 1 ? '' : 's'} score${g === 1 ? 's' : ''} high enough now.${own ? ` Own cutoff: ${own}.` : ''}`;
+    estimate.textContent = val('run') === 'write' && !g ? 'No waiting job scores high enough, so nothing would be written. Lower the score, or search.' : `Up to ${n} applications, roughly ${time}. ${next ? `If ${NAMES[val('engine')]} hits its limit, ${next} continues.` : ''}`;
     go.textContent = val('mode') === 'practice' ? 'Start practice run' : val('mode') === 'auto' ? 'Start and send automatically' : 'Start';
   };
-  form.append(el('h2', { textContent: 'Find new jobs and apply' }),
+  form.append(el('h2', { textContent: 'Find new jobs and apply' }), o.last ? el('p', { className: 'dim', textContent: `Last run: ${o.last}` }) : '',
     group('Which jobs?', pick('checkbox', 'profile', 'engineering', o.profiles.includes('engineering'), 'Developer', found('engineering')), pick('checkbox', 'profile', 'support', o.profiles.includes('support'), 'Tech support', found('support'))),
-    group('Search?', pick('radio', 'search', 'yes', o.search, 'Search for new jobs', 'About 15 minutes, then the best of all'), pick('radio', 'search', 'no', !o.search, 'Use jobs already found', 'Skips the search')),
+    group('What should I do?', pick('radio', 'run', 'full', true, 'Search, score and write', 'Scores only what this search finds'), pick('radio', 'run', 'write', false, 'Only write the next batch', 'No search, no scoring: the best waiting jobs'), pick('radio', 'run', 'older', false, 'Score older jobs, then write', `No search. ${Object.values(o.waiting).reduce((n, w) => n + w.fresh, 0)} jobs were found but never scored`), again),
     group('Include US remote jobs?', pick('checkbox', 'usRemote', 'yes', o.usRemote, 'Yes, include them', 'Untick for jobs open to Canada or worldwide only')),
-    group('How many applications?', el('label', { htmlFor: 'limit', textContent: 'Type any number up to 200, or tap one' }), many, ...limits.map(n => btn(String(n), () => { many.value = n; update(); }))),
+    group('How many applications?', el('label', { htmlFor: 'limit', textContent: 'At most this many. Fewer when not enough jobs are worth it' }), many, ...limits.map(n => btn(String(n), () => { many.value = n; update(); }))),
+    group('Lowest score worth applying to', el('label', { htmlFor: 'min-score', textContent: '0 to 100. Jobs below this are never written' }), low, ...[50, 60, 70, 80].map(n => btn(String(n), () => { low.value = n; update(); })), enough),
     group('Which AI?', ...o.engines.map(e => pick('radio', 'engine', e.name, e.name === o.engine, NAMES[e.name], e.installed ? '' : 'Not installed', !e.installed))),
-    el('details', {}, el('summary', { textContent: 'Models and effort (optional)' }), models),
+    el('details', {}, el('summary', { textContent: 'Model versions and effort' }), models),
     group('Send for real?', pick('radio', 'mode', 'auto', false, 'Automatic', 'Sends every complete one by itself, also those already ready. Leaves you only missing answers, agreements, CAPTCHAs and sites I cannot fill'), pick('radio', 'mode', 'real', !o.practice, 'Ask me first', 'Sends only after you approve'), pick('radio', 'mode', 'practice', o.practice, 'Practice', 'Fills forms, never sends')),
     estimate, el('div', { className: 'row' }, go), problem);
-  many.oninput = () => update();
+  many.oninput = low.oninput = () => update();
   form.onchange = e => { if (e.target.name === 'engine') showModels(); update(); };
   form.onsubmit = async e => {
     e.preventDefault(); problem.textContent = '';
@@ -243,7 +257,7 @@ async function drawStart(m) {
     if (!val('engine')) { problem.textContent = 'Choose an AI.'; return; }
     const lv = n => ({ model: form.elements[`${n}-model`].value.trim(), effort: form.elements[`${n}-effort`].value });
     go.disabled = true; go.textContent = 'Starting...';
-    try { await api('/api/start', { engine: val('engine'), light: lv('light'), strong: lv('strong'), profiles: kinds(), limit: Number(many.value), search: val('search') === 'yes', usRemote: val('usRemote') === 'yes', auto: val('mode') === 'auto', practice: val('mode') === 'practice' }); await refresh(); }
+    try { await api('/api/start', { engine: val('engine'), light: lv('light'), strong: lv('strong'), profiles: kinds(), limit: Number(many.value), minScore: Number(low.value), run: val('run'), again: val('again') === 'yes', usRemote: val('usRemote') === 'yes', auto: val('mode') === 'auto', practice: val('mode') === 'practice' }); await refresh(); }
     catch (err) { problem.textContent = err.message; go.disabled = false; update(); }
   };
   m.replaceChildren(form); showModels(); update();
@@ -256,8 +270,29 @@ function experience(j) {
   return { remember: () => remember.checked, any: () => said().some(Boolean), text: () => said().map((a, i) => `${i + 1}. ${a || 'skip'}`).join('\n'),
     nodes: [...boxes.flatMap(b => [el('label', { htmlFor: b.id, textContent: b.q }), j.gap_found?.[b.i] ? el('p', { className: 'dim', textContent: `Closest in your bank: ${j.gap_found[b.i]}` }) : null, b.box]), el('label', { className: 'check' }, remember, 'Remember my answers for other jobs')] };
 }
+// Where the tokens go, refreshed every 15 seconds while it is open.
+let span = 1;
+const num = n => n == null ? '?' : n >= 999_500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n), sum = r => (r.input || 0) + (r.cached || 0) + (r.output || 0);
+async function drawUsage(m) {
+  let u; try { u = await api(`/api/usage?days=${span}`); } catch (e) { return toast(e.message); }
+  if (current !== 'usage') return;
+  const total = u.steps.reduce((n, r) => n + sum(r), 0), paid = u.steps.reduce((n, r) => n + (r.cost || 0), 0), money = r => r.cost == null ? '-' : `$${r.cost.toFixed(2)} (${Math.round(r.cost / (paid || 1) * 100)}%)`;
+  const table = (name, heads, rows) => el('div', { className: 'wide' }, el('table', {}, el('caption', { textContent: name }), el('thead', {}, el('tr', {}, ...heads.map(h => { const c = el('th', { textContent: h }); c.scope = 'col'; return c; }))), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', { textContent: c })))))));
+  const cells = r => [r.calls, num(r.input), num(r.cached), num(r.output), money(r)], heads = ['Calls', 'Read', 'Re-read', 'Written', 'API price'];
+  const lost = u.steps.reduce((n, r) => n + r.calls - r.known, 0), focused = m.contains(document.activeElement) && document.activeElement.textContent;
+  m.replaceChildren(el('h2', { textContent: 'Token use' }), el('div', { className: 'row' }, ...[[1, 'Today'], [7, '7 days'], [30, '30 days']].map(([n, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { span = n; shown = ''; refresh(); } }); b.setAttribute('aria-pressed', span === n); return b; })),
+    ...(u.steps.length ? [el('p', { textContent: `${num(total)} tokens in ${u.steps.reduce((n, r) => n + r.calls, 0)} AI calls.` }),
+      table('By step', ['Step', 'Model', 'Tokens', ...heads], u.steps.map(r => [r.step, r.model === 'default' ? NAMES[r.engine] : r.model, r.known ? `${num(sum(r))} (${Math.round(sum(r) / (total || 1) * 100)}%)` : '?', ...cells(r)])),
+      ...(span > 1 ? [table('By day', ['Day', ...heads], u.days.map(r => [dayName(r.day), ...cells(r)]))] : []),
+      el('p', { className: 'dim', textContent: 'Re-read is text the AI kept from an earlier request, which is cheaper. Written includes its thinking. API price is what Claude reports the same work would cost without a subscription: you are not charged it, but it shows best which step is heavy.' }),
+      ...(lost ? [el('p', { className: 'dim', textContent: `${lost} call${lost > 1 ? 's' : ''} did not report tokens, usually because of an error or a limit.` })] : [])]
+      : [el('p', { className: 'dim', textContent: 'No AI calls recorded in this time. Counting started when this page was added.' })]));
+  if (focused) [...m.querySelectorAll('button')].find(b => b.textContent === focused)?.focus();
+}
+$('#usage').onclick = () => { current = current === 'usage' ? null : 'usage'; shown = ''; refresh(); };
 function draw(j) {
-  const m = $('main'); m.scrollTop = 0;
+  const m = $('main'); if (current === 'usage') return drawUsage(m);
+  m.scrollTop = 0;
   if (!j) return current === 'all' ? drawAll(m) : drawStart(m);
   const link = (href, text) => el('a', { href, target: '_blank', rel: 'noreferrer', textContent: text });
   const out = [el('h2', { textContent: j.title }), el('p', { className: 'dim', textContent: [j.company, j.location, j.posted && `posted ${j.posted}`, `from ${j.source}`].filter(Boolean).join(' · ') }), link(j.url, 'Open the job page')];

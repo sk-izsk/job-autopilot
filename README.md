@@ -14,9 +14,17 @@ On a new computer, copy `config.example.json` to `config.json` first and fill in
 
 Your choices are remembered in `data/choices.json` and win over `config.json`. Real or practice is asked every time. `jobpilot --help` lists options that fill in the start screen for you.
 
-Under **Send for real?** on the start screen:
+Under **What should I do?** on the start screen:
 
-- **Automatic**: complete applications are sent by themselves, including ones already ready from before. You are left with missing answers, agreements, CAPTCHAs, postings with a warning, and sites it cannot fill. Lever (`jobs.lever.co`) shows a CAPTCHA on every application, so those always wait for you. It sends at most one per company in 7 days, keeps the daily limit per site, and stops after two in a row that a site did not confirm. **Stop sending** turns it off. You choose it again for each run.
+- **Search, score and write**: a full run. It scores only what this search finds. A source that gave results in the last 6 hours (`searchEveryHours`) is skipped, unless you tick **Search again anyway**.
+- **Only write the next batch**: no search and no scoring. It writes the best jobs already waiting. Same as `--no-search`.
+- **Score older jobs, then write**: no search. For jobs that were found but never scored.
+
+**Lowest score worth applying to** decides what is written. The number of applications is a maximum: when only 6 jobs score high enough, 6 are written.
+
+Under **Send for real?**:
+
+- **Automatic**: complete applications are sent by themselves, including ones already ready from before. You are left with missing answers, agreements, CAPTCHAs, postings with a warning, and sites it cannot fill. Lever (`jobs.lever.co`) shows a CAPTCHA on every application, so those always wait for you. It sends at most one per company in 7 days, keeps the daily limit per site, and stops after two in a row that a site did not confirm. A window that needs you stays open for an hour, also with **Send all complete**. **Stop sending** turns it off. You choose it again for each run.
 - **Ask me first**: nothing is sent until you press a button.
 - **Practice**: forms are filled, never sent.
 
@@ -46,16 +54,19 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 
 ## Change the AI
 
-- Pick it on the start screen. It is remembered for next time. The models offered there come from `models` in `config.json`.
+- Pick it on the start screen. It is remembered for next time. The versions offered there come from `models` in `config.json`, and for Codex from your account. An exact version such as `claude-sonnet-5-6` never changes by itself; plain `sonnet` always means the newest. **Another version...** takes any name.
 - **Gemini:** run `npm install -g @google/gemini-cli`, then `gemini` once to sign in.
 - **OpenCode:** it uses your OpenCode default model unless you put a name in `ai` > `opencode` (see `opencode models`). Effort only works together with a model name. Free models may keep what you send, and that includes your resume.
 - **Model and effort:** each AI has a `light` and a `strong` setting under `ai` in `config.json`. `work` says which kind of work uses which one. `jobpilot --models` shows the current choice.
 - **Model and effort for one run:** `jobpilot --light=haiku:high --strong=sonnet:medium`. Efforts are low, medium, high, xhigh and max; not every model has all of them.
 - When an AI hits its limit, the run moves on only to those listed in `switchBetween`.
+- **Token use** on the dashboard shows which step and model used how many tokens, for today, 7 or 30 days. The API price is only for comparing steps (Claude only): a subscription is not charged for it.
 
 ## What it applies to
 
-- `minScore`: jobs from 50 up. `minScoreBySource`: government jobs from 20 up.
+- `minScore`: jobs from 70 up, until you change it on the start screen. `minScoreBySource`: government jobs from 20 up.
+- `maxRankPerRun`: at most 100 new jobs get a quick look per run, and `maxFullScore`: the 40 most promising are read in full.
+- `web-search` (the AI's own job search) is off because it uses many tokens and finds little. Add it to `sources` in `config.json` to turn it on.
 - `reapplyAfterDays`: 7 days after you applied, a job whose form is still open comes back as ready, with the same documents. This stops 30 days after the job was first found. Jobs you submitted by hand are not checked.
 - Government jobs come from the official boards listed under `government` in `config.json`. You submit those yourself, because they need your own account.
 

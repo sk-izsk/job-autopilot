@@ -3,12 +3,14 @@ import { writeToRecruiter } from './contacts.mjs';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
 import { apply, fileKind, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
-import { config, currentEngine, DATA, engines, installed, saveChoices, db, getJob, log, path, ROOT, run, update } from './lib.mjs';
-import { allowed, answerPage, jobFiles, prepare, waiting } from './prepare.mjs';
+import { config, currentEngine, DATA, engines, installed, readIf, RUNS, saveChoices, db, getJob, log, path, ROOT, run, update, usage } from './lib.mjs';
+import { recent, searched } from './collect.mjs';
+import { allowed, answerPage, jobFiles, LAST, prepare, usOnly } from './prepare.mjs';
 import { localDay, OUTCOMES, rememberAnswers, SHEET, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
 export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
@@ -26,12 +28,18 @@ async function openSheet() {
   await run('open', ['-t', SHEET]);
 }
 
+// Codex keeps a list of the versions your account can use.
+function modelsFor(name) {
+  try { if (name === 'codex') { const l = JSON.parse(readFileSync(join(homedir(), '.codex/models_cache.json'), 'utf8')).models.filter(m => m.visibility === 'list').map(m => m.slug); if (l.length) return l; } } catch { /* use config.json */ }
+  return config.models?.[name] || [];
+}
 const PROFILES = ['engineering', 'support'], EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 async function startOptions() {
-  const ready = waiting(), count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
-  return { engine: currentEngine(), limit: config.maxJobs, profiles: config.profiles, search: config.search !== false, usRemote: config.usRemote !== false, practice: !!process.env.AUTOPILOT_PRACTICE, efforts: EFFORTS,
-    switchTo: config.whenLimitHit === 'switch' ? config.switchBetween : [], waiting: Object.fromEntries(PROFILES.map(p => [p, { scored: count(ready, p), fresh: count(fresh, p) }])),
-    engines: await Promise.all(Object.keys(engines).map(async name => ({ name, installed: await installed(name), models: config.models?.[name] || [], ...config.ai[name] }))) };
+  const count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
+  return { engine: currentEngine(), limit: config.maxJobs, profiles: config.profiles, minScore: config.minScore, ownCutoffs: config.minScoreBySource, recent: recent().length, searchedAt: searched().run, last: existsSync(join(DATA, 'running')) ? '' : readIf(LAST), usRemote: config.usRemote !== false, practice: !!process.env.AUTOPILOT_PRACTICE, efforts: EFFORTS,
+    switchTo: config.whenLimitHit === 'switch' ? config.switchBetween : [], waiting: Object.fromEntries(PROFILES.map(p => [p, { fresh: count(fresh, p) }])),
+    scored: db.prepare(`SELECT profile, score, source, location FROM jobs WHERE status='ranked' AND score IS NOT NULL`).all().map(j => ({ profile: j.profile, score: j.score, own: config.minScoreBySource[j.source] ?? null, us: usOnly(j.location) })),
+    engines: await Promise.all(Object.keys(engines).map(async name => ({ name, installed: await installed(name), models: modelsFor(name), ...config.ai[name] }))) };
 }
 function checkChoices(b) {
   const level = x => {
@@ -42,7 +50,9 @@ function checkChoices(b) {
   const profiles = PROFILES.filter(p => b.profiles?.includes(p));
   if (!profiles.length) throw new Error('Choose at least one kind of job');
   if (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 200) throw new Error('Choose between 1 and 200 applications');
-  return { engine: b.engine, ai: { [b.engine]: { light: level(b.light), strong: level(b.strong) } }, profiles, limit: b.limit, search: b.search !== false, usRemote: b.usRemote !== false };
+  if (!Number.isInteger(b.minScore) || b.minScore < 0 || b.minScore > 100) throw new Error('The lowest score is a number from 0 to 100');
+  if (!RUNS.includes(b.run)) throw new Error('Choose what to do');
+  return { engine: b.engine, ai: { [b.engine]: { light: level(b.light), strong: level(b.strong) } }, profiles, limit: b.limit, run: b.run, again: b.again === true, minScore: b.minScore, usRemote: b.usRemote !== false };
 }
 
 const AGREES = /arbitrat|\bagree|certif|acknowledg|consent/i;
@@ -84,9 +94,10 @@ export function autoSend() {
   if (!auto || process.env.AUTOPILOT_PRACTICE) return;
   if (auto.bad >= 2) { auto = null; return log('Automatic sending stopped: two applications in a row were not confirmed.'); }
   const all = db.prepare(`SELECT * FROM jobs WHERE status IN ('ready','approved','submitting','your_turn','unconfirmed','submitted')`).all();
-  if (all.some(j => ['approved', 'submitting', 'your_turn'].includes(j.status))) return;
+  // Windows waiting for you do not hold up the rest, until there are six.
+  if (all.some(j => ['approved', 'submitting'].includes(j.status)) || all.filter(j => j.status === 'your_turn').length >= 6) return;
   const name = j => j.company.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), week = Date.now() - 7 * 864e5;
-  const recent = new Set(all.filter(j => j.status === 'unconfirmed' || (j.status === 'submitted' && Date.parse(j.applied_at) > week)).map(name));
+  const recent = new Set(all.filter(j => ['your_turn', 'unconfirmed'].includes(j.status) || (j.status === 'submitted' && Date.parse(j.applied_at) > week)).map(name));
   for (const j of all.filter(j => j.status === 'ready' && j.score >= config.minScore && allowed(j) && !auto.skip.has(j.id) && !recent.has(name(j))).sort((a, b) => b.score - a.score)) {
     const form = JSON.parse(j.form || 'null'), prep = JSON.parse(j.prep || 'null');
     if (!isComplete(j, form, prep) || agreements(form, prep.answers).length) continue;
@@ -130,15 +141,17 @@ const actions = {
     update(j.id, { status: 'approved', message: 'Waiting for its turn', prep: JSON.stringify(prep) });
     const mine = jobFiles(j), cover = mine['cover_letter.pdf'];
     const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
-    queue(j.id, async onState => {
+    queue(j.id, async tell => {
+      let doubt = false;
+      const onState = (status, message) => { if (batch && status === 'your_turn' && !doubt && message.startsWith('I pressed submit')) { doubt = true; batch.bad++; } tell(status, message); };
       if (batch?.bad >= 2) return update(j.id, { status: 'ready', message: 'Not sent: the two before it were not confirmed, so I stopped.' });
       update(j.id, { status: 'submitting', message: 'Filling in the form' });
       let turn = 0;
       const r = await withBackupEmails(form.fields, prep, async answers => {
         if (turn++) { if (!process.env.AUTOPILOT_PRACTICE) takeSlot(form.url); update(j.id, { status: 'submitting', prep: JSON.stringify(prep), message: 'The site refused that email address. Sending again with your backup email' }); }
-        return apply({ url: form.url, saved: form.fields, answers, files, submit: !process.env.AUTOPILOT_PRACTICE, byHand: youSubmit(form.url), alone: !!batch, picture: join(mine.dir, 'not-confirmed.png'), answerPage: fields => answerPage(j.id, fields), onState });
+        return apply({ url: form.url, saved: form.fields, answers, files, submit: !process.env.AUTOPILOT_PRACTICE, byHand: youSubmit(form.url), picture: join(mine.dir, 'not-confirmed.png'), answerPage: fields => answerPage(j.id, fields), onState });
       });
-      if (batch) batch.bad = r.status === 'unconfirmed' ? batch.bad + 1 : 0;
+      if (batch) { if (r.status === 'submitted') batch.bad = 0; else if (r.status === 'unconfirmed' && !doubt) batch.bad++; }
       if (r.status === 'submitted') markApplied(j, r.message);
       else if (r.status === 'email_used') {
         const next = swapEmail(form.fields, prep.answers, config.emails);
@@ -238,6 +251,7 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked','dismissed') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
       if (req.method === 'GET' && url.pathname === '/api/options') return send(200, await startOptions());
+      if (req.method === 'GET' && url.pathname === '/api/usage') return send(200, usage([1, 7, 30].find(n => n === Number(url.searchParams.get('days'))) || 1));
       if (req.method !== 'POST') return send(404, { error: 'not found' });
       let raw = '';
       for await (const c of req) { raw += c; if (raw.length > 500_000) return send(413, { error: 'Too long' }); }

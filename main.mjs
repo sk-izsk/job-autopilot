@@ -15,7 +15,7 @@ These fill in the start screen for you:
 --claude, --codex, --gemini, --opencode   which AI
 --strong=sonnet:medium --light=haiku:high   model and effort
 --limit=5             how many applications
---no-search           use the jobs already found
+--no-search           only write: no search and no scoring
 --practice            fill forms but never submit or email`);
   process.exit(args.includes('--help') ? 0 : 1);
 }
@@ -110,7 +110,7 @@ if (args.includes('--setup')) {
   await serve(() => close(), start);
   log(`Dashboard: http://localhost:${PORT}   n8n: ${N8N}`);
   if (!process.env.AUTOPILOT_NO_OPEN) await run('open', [`http://localhost:${PORT}`]);
-  if (args.includes('--now')) { saveChoices({ engine: currentEngine(), profiles: config.profiles, limit: config.maxJobs, search: config.search !== false }); await start().catch(e => console.error(e.message)); }
+  if (args.includes('--now')) { saveChoices({ engine: currentEngine(), profiles: config.profiles, limit: config.maxJobs, minScore: config.minScore, run: config.run, again: false }); await start().catch(e => console.error(e.message)); }
   else log('Pick your options on the page and press Start.');
   log('Press "Finish and close" on the page, or Ctrl+C here, to stop everything.');
 }

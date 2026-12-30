@@ -12,7 +12,7 @@ process.env.AUTOPILOT_HEADLESS = '1';
 process.env.AUTOPILOT_PORT = '5689';
 process.env.AUTOPILOT_ENGINE = 'claude';
 process.env.AUTOPILOT_NO_APIFY = '1'; // tests never spend credits
-const { addJob, aiFor, profileOf, ask, canonicalUrl, config, db, engines, getJob, LimitError, update, wrongShape, obj, list, str } = await import('./lib.mjs');
+const { addJob, aiFor, profileOf, ask, canonicalUrl, config, db, engines, getJob, LimitError, update, wrongShape, obj, list, str, usage } = await import('./lib.mjs');
 const { apply, readForm } = await import('./form.mjs');
 
 const { findDirect, sameTitle } = await import('./find.mjs');
@@ -48,6 +48,8 @@ const site = createServer((req, res) => {
   if (req.url === '/hang') return; // never answers
   if (req.url === '/slow') return res.end(FORM('<p id="st"></p><input type="hidden" name="stored" id="stored"><iframe src="/hang"></iframe>').replace('</form>', `</form><script>document.querySelector('input[type=file]').onchange = () => { st.textContent = 'Analyzing resume...'; setTimeout(() => { st.textContent = 'Success!'; stored.value = 'kept'; }, 5000); }</script>`));
   if (req.url === '/silent') return res.end(FORM('<p role="alert" id="al"></p>').replace('<form ', '<form onsubmit="al.textContent=\'Something went wrong\';return false" '));
+  if (req.url === '/two-buttons') return res.end(FORM().replace('<h1>', '<button type="button">Apply</button><h1>'));
+  if (req.url === '/country') return res.end(FORM('<label for="loc">Location *</label><input id="loc" role="combobox" name="loc" required autocomplete="off"><ul id="cs"></ul>').replace('</form>', `</form><script>loc.oninput = () => cs.innerHTML = ['Canada', 'France'].filter(c => loc.value && c.startsWith(loc.value)).map(c => '<li role="option">' + c + '</li>').join(''); cs.onclick = e => { loc.value = e.target.textContent; cs.innerHTML = ''; }</script>`));
   if (req.url === '/used') return res.end(FORM().replace('action="/submit"', 'action="/refuse"'));
   if (req.url === '/refuse') { req.resume(); return res.end(page('<p>This email address has already been used to apply.</p>')); }
   if (req.url === '/board') return res.end(page('<a href="/job">Apply now</a>'));
@@ -106,6 +108,17 @@ test('AI switches when a limit is hit, and not on other errors', async () => {
   engines.claude = async () => { throw new LimitError('usage limit'); };
   assert.deepEqual(await ask({ task: 'writing' }), { by: 'codex' });
   Object.assign(engines, real);
+});
+test('tokens are saved per step and model, also for a call that failed', async () => {
+  const real = { ...engines };
+  engines.claude = engines.codex = async ({ onUse }) => { onUse({ model: 'm1', input: 100, cached: 20, output: 5, cost: 0.5 }); return {}; };
+  await ask({ task: 'writing', step: 'Token test' }); await ask({ task: 'writing', step: 'Token test' });
+  engines.claude = engines.codex = async () => { throw new Error('broken'); };
+  await assert.rejects(ask({ task: 'writing', step: 'Token test 2' }), /broken/);
+  Object.assign(engines, real);
+  const of = s => { const { engine, ...r } = usage(1).steps.find(r => r.step === s); return r; };
+  assert.deepEqual(of('Token test'), { step: 'Token test', model: 'm1', calls: 2, known: 2, input: 200, cached: 40, output: 10, cost: 1 });
+  assert.equal(of('Token test 2').calls, 1); assert.equal(of('Token test 2').known, 0);
 });
 test('never switches to an AI you did not list', async () => {
   const real = { ...engines }; let asked = 0;
@@ -256,12 +269,42 @@ test('LinkedIn looks back a day after a recent run, a week otherwise', async () 
   const day = r => ({ limit: 25, urlParam: [{ key: 'f_TPR', value: r }] }), week = { limit: 50, datePosted: 'r604800' };
   assert.deepEqual([ago(2), ago(30), ago(48), howFar(c, 0, now)], [day('r86400'), day('r108000'), week, week]);
 });
-test('send all: only complete jobs, one bad site does not wait for a person', async () => {
-  const s = [], shot = join(process.env.AUTOPILOT_DATA, 'x.png'), n = received.length;
-  const a = await apply({ url: `${base}/extra`, answers, files: { resume }, submit: true, alone: true, onState: x => s.push(x) });
-  assert.equal(a.status, 'ready'); assert.match(a.message, /Salary/); assert.ok(!s.includes('your_turn')); assert.equal(received.length, n);
-  const b = await apply({ url: `${base}/silent`, answers, files: { resume }, submit: true, alone: true, picture: shot });
-  assert.equal(b.status, 'unconfirmed'); assert.match(b.message, /It says: "Something went wrong"/); assert.ok(existsSync(shot));
+test('a window that needs you stays open and says why, also when you send several', async () => {
+  const s = [], shot = join(process.env.AUTOPILOT_DATA, 'x.png'), n = received.length, onState = (x, m) => s.push(`${x} ${m}`);
+  const a = await apply({ url: `${base}/extra`, answers, files: { resume }, submit: true, waitForPerson: 2000, onState });
+  assert.equal(a.status, 'unconfirmed'); assert.match(s.at(-1), /your_turn .*Salary/); assert.equal(received.length, n);
+  await apply({ url: `${base}/silent`, answers, files: { resume }, submit: true, waitForPerson: 2000, picture: shot, onState });
+  assert.match(s.at(-1), /your_turn I pressed submit.*It says: "Something went wrong"/); assert.ok(existsSync(shot));
+});
+test('presses "Submit application" when the page also has an Apply button', async () => {
+  const n = received.length, r = await apply({ url: `${base}/two-buttons`, answers, files: { resume }, submit: true, waitForPerson: 2000 });
+  assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1);
+});
+test('a Location box that lists countries gets the country', async () => {
+  const n = received.length, r = await apply({ url: `${base}/country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 2000 });
+  assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1); assert.match(received.at(-1), /name="loc"\r\n\r\nCanada/);
+});
+test('a run scores only what its search found, the best get the full read, and writing only scores nothing', async () => {
+  const { rank } = await import('./rank.mjs'), { collect, recent, searched } = await import('./collect.mjs'), real = { ...engines }, was = { ...config }, asked = [];
+  const reply = async ({ prompt, fixed }) => { const jobs = JSON.parse(/<jobs>\n(.*)\n<\/jobs>/s.exec(prompt)[1]), quick = prompt.includes('pass 1'); asked.push([quick, jobs.map(j => j.title)]);
+    assert.ok(!prompt.includes('<resume>') && (fixed === undefined || fixed.includes('<resume>')), 'the resume is in the fixed part');
+    return { jobs: jobs.map(j => ({ id: j.id, score: Number(j.title.split(' ')[1]), tier: 't', verdict: 'Maybe', matched: [], missing: [], reason: 'r' })) }; };
+  engines.claude = reply; engines.codex = async r => reply({ prompt: r.prompt.slice(r.prompt.indexOf('Score these jobs')) });
+  const add = (t, at) => { addJob({ url: `https://rank.test/${t}`, title: `Dev ${t}`, company: `Rank ${t}`, source: 'linkedin', description: 'x'.repeat(900) }); db.prepare('UPDATE jobs SET found_at=? WHERE title=?').run(at, `Dev ${t}`); };
+  db.exec("UPDATE jobs SET status='held' WHERE status='new'");
+  Object.assign(config, { run: 'full', sources: ['inbox'], maxFullScore: 2, minScore: 70 });
+  await collect(); add(99, '2020-01-01 00:00:00'); for (const t of [71, 95, 83]) add(t, '2099-01-01 00:00:00');
+  await rank(); assert.deepEqual([asked[0][1].length, asked[1]], [3, [false, ['Dev 95', 'Dev 83']]], 'old ones wait, the two best are read in full');
+  asked.length = 0; config.run = 'write'; await rank(); assert.equal(asked.length, 0);
+  config.run = 'older'; await rank(); assert.deepEqual(asked.at(-1)[1].sort(), ['Dev 71', 'Dev 99']);
+  const { waiting } = await import('./prepare.mjs'), ok = () => waiting().map(j => j.score).filter(x => [71, 83, 95, 99].includes(x));
+  assert.deepEqual(ok(), [99, 95, 83, 71]); config.minScore = 90; assert.deepEqual(ok(), [99, 95], 'your lowest score decides what is written');
+  // A source searched a moment ago is skipped, after six hours it is not.
+  config.sources = ['linkedin', 'inbox']; const key = `linkedin ${config.profiles.join('+')}`, now = Date.now();
+  writeFileSync(join(process.env.AUTOPILOT_DATA, 'searched.json'), JSON.stringify({ [key]: now - 36e5 }));
+  assert.deepEqual(recent(now), ['linkedin']); assert.deepEqual(recent(now + 6 * 36e5), []);
+  config.run = 'full'; await collect(); assert.equal(searched()[key], now - 36e5, 'it was not searched again');
+  Object.assign(engines, real); Object.assign(config, was); db.exec("DELETE FROM jobs WHERE url LIKE 'https://rank.test/%'");
 });
 test('waits until the site has taken the resume, and a stuck frame does not hold it up', { timeout: 60_000 }, async () => {
   const n = received.length, r = await apply({ url: `${base}/slow`, answers, files: { resume }, submit: true });
@@ -334,7 +377,6 @@ test('a form with several pages is filled page by page, and Submit stays yours',
   assert.match(says.at(-1), /your_turn Every page is filled in/);
   says.length = 0; const left = await go(''); // nobody knows the answer: it stops there and says which one
   assert.equal(left.status, 'unconfirmed'); assert.equal(received.length, n + 1); assert.match(says.at(-1), /your_turn Page 2: answer "Convicted/);
-  assert.equal((await apply({ url: `${base}/pages`, answers, files: { resume }, submit: true, alone: true })).status, 'ready', 'never in a batch');
 });
 test('a page that rebuilds itself after loading is still filled in', async () => {
   const n = received.length, r = await apply({ url: `${base}/rebuild`, answers, files: { resume }, submit: true, waitForPerson: 3000 });

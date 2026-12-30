@@ -6,7 +6,7 @@ export async function collect() {
   for (const q of config.webSearches) {
     try {
       const r = await ask({
-        task: 'webSearch', web: true,
+        task: 'webSearch', step: 'AI web search for jobs', web: true,
         schema: obj({ jobs: list(obj({ url: str, title: str, company: str, location: str, posted: str })) }),
         prompt: `Today is ${new Date().toISOString().slice(0, 10)}. Search the web for job postings: ${q}.
 Find up to 15 published in the last 7 days. Use several searches, for example with site:job-boards.greenhouse.io, site:jobs.lever.co, site:jobs.ashbyhq.com, site:apply.workable.com and employers' career pages.
