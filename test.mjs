@@ -133,6 +133,21 @@ test('phone, address and pronouns only go to forms that require them', () => {
   assert.equal(r.Phone.value, ''); assert.equal(r['Street address'].value, 'x'); assert.equal(r['Email address'].value, 'a@b.c');
   assert.ok(leaked(mine, 'call (555) 010-7788')); assert.ok(leaked(mine, '1 Test Road')); assert.ok(!leaked(mine, 'Hello')); assert.ok(!leaked('- Phone (x):', 'Hello'));
 });
+test('voluntary questions: declined when optional, your answer when mandatory, never shown to the AI', async () => {
+  const { voluntary } = await import('./records.mjs'), mine = ['gender: Non-binary', 'ethnicity: East Asian', 'hispanic: No', 'veteran (only if required): No', 'disability: No', 'lgbtq: No', '18 or older (always): Yes'].map(l => `- Voluntary, ${l}`).join('\n');
+  const get = (label, options, required = true, text = mine) => voluntary([{ key: 'k', label, options, required, type: 'select' }], { k: { value: 'AI', why: '' } }, text).k.value;
+  const race = ['Hispanic or Latino', 'American Indian or Alaska Native', 'Asian (Not Hispanic or Latino)', 'Decline to self-identify'];
+  assert.equal(get('Race', race), race[2]); assert.equal(get('Race', race, false), race[3]);
+  assert.equal(get('Ethnic background', ['Southeast Asian', 'South Asian', 'East Asian']), 'East Asian'); assert.equal(get('Race', ['White', 'American Indian']), '');
+  assert.equal(get('Race', ['American Indian', 'Asian'], true, '- Voluntary, ethnicity: South Asian'), 'Asian', 'not American Indian');
+  assert.equal(get('Gender identity', ['Female', 'Male', 'Non-binary', "I don't wish to answer"]), 'Non-binary'); assert.equal(get('Gender', ['Woman', 'Man'], false), '');
+  assert.equal(get('Veteran Status', ['I am not a protected veteran', 'I identify as a protected veteran', "I don't wish to answer"]), 'I am not a protected veteran');
+  assert.equal(get('Disability Status', ['Yes, I have a disability', 'No, I do not have a disability', 'I do not want to answer']), 'No, I do not have a disability');
+  assert.equal(get('Are you Hispanic/Latino?', ['Yes', 'No']), 'No'); assert.equal(get('Sexual orientation', ['Gay', 'Straight']), '', 'never guessed');
+  assert.equal(get('Are you 18 years of age or older?', ['Yes', 'No'], false), 'Yes');
+  assert.equal(get('Do you need an accommodation for a disability?', ['Yes', 'No']), 'AI'); assert.equal(get('Country', ['Canada']), 'AI'); assert.equal(get('Gender', ['Male', 'Female'], true, ''), '');
+  assert.equal(answersFor(`${mine}\n- Languages: English`, []), '- Languages: English');
+});
 test('daily limit counts a whole application system, and resets the next day', () => {
   assert.equal(siteOf('https://job-boards.greenhouse.io/a/jobs/1'), 'greenhouse.io'); assert.equal(siteOf('https://careers.x.co.uk/1'), 'x.co.uk');
   for (let i = 0; i < config.dailyLimitPerSite; i++) takeSlot(`https://boards${i}.greenhouse.io/a`);

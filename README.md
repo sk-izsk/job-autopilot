@@ -77,6 +77,10 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 
 They get the company's website, job titles and that person's name, never your details. Sending needs the email login from the setup steps above. Nobody is emailed twice for two jobs.
 
+## Voluntary questions
+
+Gender, ethnicity, veteran, disability and similar questions are answered by the program, never by the AI. Optional ones get "prefer not to answer". Mandatory ones get your own answer from the `- Voluntary, ...` lines in `my-answers.md`, for example `- Voluntary, veteran (only if required): No`. If no choice clearly matches, the question waits for you.
+
 ## Your documents
 
 `data/applications/<Company>_<number>/` holds `Zeeshan_Resume_<Company>.pdf` and `Cover_letter_<Company>.pdf`. They are deleted 30 days after you applied (or after they were written, if you never applied). Change it with `keepFilesDays`. Copy out anything you need for a later interview.

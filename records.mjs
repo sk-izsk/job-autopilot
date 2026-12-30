@@ -27,7 +27,37 @@ const usable = f => !['file', 'textarea', 'checkbox'].includes(f.type) && keyOf(
 // Given out only when the form makes them mandatory. The first pattern matches the line in my-answers.md, the second the form question.
 const PRIVATE = [[/^- phone/i, /phone|mobile|\bcell\b|\btel\b/i], [/^- preferred pronouns/i, /pronoun/i], [/^- full mailing address/i, /(?<!e-?mail )(?<!web )address|street|postal|postcode|\bzip\b/i]];
 /** my-answers.md without the private lines this form does not require. */
-export const answersFor = (text, fields) => text.split('\n').filter(l => { const p = PRIVATE.find(([line]) => line.test(l)); return !p || fields.some(f => f.required && p[1].test(f.label)); }).join('\n');
+export const answersFor = (text, fields) => text.split('\n').filter(l => { if (/^- voluntary/i.test(l)) return false; const p = PRIVATE.find(([line]) => line.test(l)); return !p || fields.some(f => f.required && p[1].test(f.label)); }).join('\n');
+// Voluntary questions, answered here and never shown to the AI. Each: the line in my-answers.md, the form question, and how forms word each answer.
+const DECLINE = /prefer not|decline|(don.?t|do not) (wish|want) to|choose not|rather not|not to (answer|say|disclose)/i, YES_NO = { yes: [/^yes\b/i], no: [/^no\b/i] };
+const VOLUNTARY = [
+  ['transgender', /transgender/i, YES_NO],
+  ['lgbtq', /lgbt|2s\+|sexual orientation/i, YES_NO],
+  ['veteran', /veteran|military|armed forces/i, { no: [/not a (protected )?veteran/i, /^no\b/i] }],
+  ['disability', /disabilit/i, YES_NO],
+  ['hispanic', /hispanic|latin[oax]\b/i, YES_NO],
+  ['gender', /\bgender\b|\bsex\b/i, { male: [/^(cis(gender)? )?(male|man)\b/i], female: [/^(cis(gender)? )?(female|woman)\b/i], 'non-binary': [/^non.?binary/i] }],
+  // "American Indian" is a different answer from Indian.
+  ['ethnicity', /\brace\b|racial|ethnic/i, {
+    'south asian': [/^(?!.*(american|native|alaska)).*\b(south asian|indian)\b/i, /^asian\b/i], 'east asian': [/\beast asian/i, /^asian\b/i], 'southeast asian': [/southeast asian/i, /^asian\b/i],
+    black: [/\bblack\b/i], white: [/\bwhite\b|caucasian/i], 'middle eastern': [/middle eastern/i], indigenous: [/indigenous|first nations|american indian/i] }],
+];
+const ADULT = /\b(18|eighteen) (years|or (older|over))|(at least|over) (18|eighteen)\b/i;
+/** Your real answer only when the form makes the question mandatory. Otherwise "prefer not to answer", when the form offers it. */
+export function voluntary(fields, answers, text) {
+  const mine = Object.fromEntries([...text.matchAll(/^- voluntary, ([^:(]+?)\s*(?:\([^)]*\))?:[ \t]*(.+)$/gim)].map(m => [m[1].toLowerCase(), m[2].trim()])), out = { ...answers };
+  const blank = why => ({ value: '', why });
+  for (const f of fields.filter(f => f.type !== 'file' && f.type !== 'checkbox' && f.options?.length)) {
+    if (ADULT.test(f.label) && mine['18 or older']) { const o = f.options.find(o => new RegExp(`^${mine['18 or older']}\\b`, 'i').test(o)); if (o) out[f.key] = { value: o, why: '' }; continue; }
+    const hit = f.label.length < 300 && !/accommodat|experience|spouse|clearance/i.test(f.label) && VOLUNTARY.find(([, q]) => q.test(f.label));
+    if (!hit) continue;
+    const no = f.options.find(o => DECLINE.test(o)), said = mine[hit[0]]?.toLowerCase();
+    if (!f.required || !said || DECLINE.test(said)) { out[f.key] = no ? { value: no, why: '' } : blank(f.required ? 'Voluntary question with no way to decline. Choose it yourself.' : ''); continue; }
+    const real = (hit[2][said] || []).map(w => f.options.find(o => !DECLINE.test(o) && w.test(o))).find(Boolean);
+    out[f.key] = real ? { value: real, why: '' } : blank('None of the choices clearly matches your saved answer. Choose it yourself.');
+  }
+  return out;
+}
 /** Which private details ended up in a document, where they never belong. */
 export const leaked = (text, doc) => { const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''); return text.split('\n').filter(l => /^- (phone|full mailing)/i.test(l)).some(l => { const v = l.slice(l.indexOf(':') + 1).split(',')[0], n = flat(v).replace(/^1(?=\d{10}$)/, ''); return n.length > 6 && flat(doc).includes(n); }); };
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ask, config, DATA, db, getJob, LimitError, list, log, obj, path, pool, readIf, ROOT, run, str, strOrNull, update, progress } from './lib.mjs';
 import { findDirect } from './find.mjs';
 import { fileKind, isAccountSite, isManualSite, readForm, asksCaptcha } from './form.mjs';
-import { answersFor, leaked, recallAnswers } from './records.mjs';
+import { answersFor, leaked, recallAnswers, voluntary } from './records.mjs';
 
 const MODES = {
   engineering: { flag: '', master: 'base_resume.tex', refs: ['impact-bank'] },
@@ -128,10 +128,10 @@ ${[...mode.refs, 'trap-block', 'cover-letter', 'app-answers', 'outreach'].map(f 
 <job_posting>\n${job.company} | ${job.title} | ${job.location}\n${job.description}\n</job_posting>`,
   });
 
-  const prep = { ...r, note, answers: recallAnswers(questions, Object.fromEntries(questions.map(q => {
+  const prep = { ...r, note, answers: voluntary(questions, recallAnswers(questions, Object.fromEntries(questions.map(q => {
     const a = r.answers.find(a => a.key === q.key);
     return [q.key, { value: a?.value ?? '', why: a?.why_blank ?? '' }];
-  }))) };
+  }))), mine) };
   // The address must really be in the posting, whatever the AI says.
   if (!emails.includes(prep.email_to)) prep.email_to = prep.email_subject = prep.email_body = null;
   if (!job.company && r.employer) { job.company = r.employer.slice(0, 80); update(id, { company: job.company }); }
