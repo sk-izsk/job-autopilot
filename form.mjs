@@ -9,6 +9,8 @@ export const isAccountSite = url => ACCOUNT_SITES.test(new URL(url).hostname);
 // These sites show a CAPTCHA on every submit (Dayforce also has more pages), so a person has to be there.
 export const hasPages = url => /(^|\.)dayforcehcm\.com$/.test(new URL(url).hostname);
 export const asksCaptcha = url => hasPages(url) || /(^|\.)lever\.co$/.test(new URL(url).hostname);
+/** Lever checks that a person is sending, so the tool fills the form in and you press Submit. */
+export const youSubmit = url => asksCaptcha(url) && !hasPages(url);
 export const isManualSite = url => MANUAL_SITES.test(new URL(url).hostname);
 
 function applyUrl(raw) {
@@ -56,7 +58,8 @@ function scan() {
       add(e, 'file', label); continue;
     }
     if (type === 'radio' || type === 'checkbox') {
-      const same = e.name ? [...document.querySelectorAll(`input[type="${type}"][name="${CSS.escape(e.name)}"]`)] : [e];
+      const set = type === 'radio' && !e.name && e.closest('[role="radiogroup"], [class*="radio-group" i], fieldset');
+      const same = e.name ? [...document.querySelectorAll(`input[type="${type}"][name="${CSS.escape(e.name)}"]`)] : set ? [...set.querySelectorAll('input[type=radio]')] : [e];
       if (type === 'checkbox' && same.length === 1) {
         // Yes/No button pairs often hide a checkbox behind them.
         const box = e.parentElement, btns = [...(box?.querySelectorAll('button') || [])].filter(b => /^(yes|no)$/i.test(clean(b.textContent)));
@@ -64,13 +67,14 @@ function scan() {
         if (shown(e) || shown(e.closest('label') || e)) { const q = near(e), l = own(e); add(e, 'checkbox', q && l && q !== l ? `${q} - ${l}` : l || q, { options: ['yes'], key: `checkbox:${e.name || e.id}:${l}` }); fields.at(-1).required = e.required || e.getAttribute('aria-required') === 'true'; }
         continue;
       }
-      if (groups.has(type + e.name)) continue;
-      groups.add(type + e.name);
+      const group = set || type + e.name;
+      if (groups.has(group)) continue;
+      groups.add(group);
       let box = e.parentElement;
       while (box && !same.every(x => box.contains(x))) box = box.parentElement;
       const legend = byIds(box?.closest('[role="radiogroup"],[role="group"]')?.getAttribute('aria-labelledby')) || clean(box?.closest('fieldset')?.querySelector('legend')?.textContent) || near(e) || near(box || e);
       same.forEach(x => x.setAttribute('data-ap-opt', clean(own(x) || x.value)));
-      add(box, type === 'radio' ? 'radio' : 'checkboxes', legend, { key: `${type}:${e.name}`, options: same.map(x => clean(own(x) || x.value)) });
+      add(box, type === 'radio' ? 'radio' : 'checkboxes', legend, { key: `${type}:${e.name || legend}`, options: same.map(x => clean(own(x) || x.value)) });
       fields.at(-1).required = same.some(x => isReq(x, legend));
       continue;
     }
@@ -115,6 +119,15 @@ async function open(page, url) {
   return null;
 }
 
+async function readOptions(page, { frame, fields }) {
+  for (const f of fields.filter(f => f.type === 'combobox')) {
+    await frame.locator(`[data-ap="${f.n}"]`).click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    f.options = (await frame.locator('.ant-select-item-option:visible, [role="option"]:visible:not(.ant-select-dropdown *)').allTextContents()).map(s => s.trim()).filter(Boolean).slice(0, 80);
+    await page.keyboard.press('Escape');
+  }
+}
+
 export async function readForm(url) {
   const browser = await chromium.launch();
   try {
@@ -122,13 +135,7 @@ export async function readForm(url) {
     const form = await open(page, url);
     const text = `${await page.title()}\n${await page.locator('body').innerText()}`;
     if (!form) return { url: page.url(), fields: null, text };
-    for (const f of form.fields.filter(f => f.type === 'combobox')) {
-      const box = form.frame.locator(`[data-ap="${f.n}"]`);
-      await box.click({ timeout: 3000 }).catch(() => {});
-      await page.waitForTimeout(400);
-      f.options = (await form.frame.locator('.ant-select-item-option:visible, [role="option"]:visible:not(.ant-select-dropdown *)').allTextContents()).map(s => s.trim()).filter(Boolean).slice(0, 80);
-      await page.keyboard.press('Escape');
-    }
+    await readOptions(page, form);
     return { url: page.url(), fields: form.fields, text };
   } finally { await browser.close(); }
 }
@@ -164,16 +171,26 @@ export async function rejectCookies(page, wait = 0) {
   if (await b.count()) { await b.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); }
 }
 
-/** Some sites give a question a new id on every visit. Finds its answer by the exact question text, only when that text is there once. */
+/** Some sites give a question a new id on every visit. Finds its answer by the exact question text. When that text is there twice, by its place among them. */
 export function matchAnswers(fields, saved, answers) {
-  const out = { ...answers }, known = new Set(saved.map(f => f.key)), only = (list, f) => { const m = list.filter(x => x.type === f.type && x.label === f.label); return m.length === 1 ? m[0] : null; };
-  for (const f of fields) if (!known.has(f.key) && f.label && only(fields, f)) { const was = only(saved, f); if (was && answers[was.key]) out[f.key] = answers[was.key]; }
+  const out = { ...answers }, twins = (list, f) => list.filter(x => x.type === f.type && x.label === f.label);
+  // rc_select_3 is only a running number, so the same one can be another question next time.
+  const known = new Set(saved.map(f => f.key).filter(k => !/rc_select_\d+$/.test(k)));
+  for (const f of fields) if (!known.has(f.key) && f.label) { const now = twins(fields, f), was = twins(saved, f); if (now.length === was.length) out[f.key] = answers[was[now.indexOf(f)].key] || ''; }
   return out;
 }
 
 // Returns the required questions it could not fill. Never presses submit.
 export async function fillForm(page, { frame, fields }, answers, files) {
   const at = f => frame.locator(`[data-ap="${f.n}"]`);
+  // Some pages rebuild themselves after loading, and our marks are gone. Mark the boxes again and find each one by its key.
+  const find = async f => {
+    if (await at(f).count()) return;
+    await page.waitForTimeout(1000);
+    await frame.evaluate(() => document.querySelectorAll('[data-ap]').forEach(e => e.removeAttribute('data-ap')));
+    const now = await frame.evaluate(scan), id = x => `${x.key}|${x.label}`;
+    for (const x of fields) { const nth = fields.filter(y => id(y) === id(x)).indexOf(x), twins = now.filter(y => id(y) === id(x)); x.n = (twins[nth] || twins[0])?.n ?? -1; }
+  };
   const given = f => answers[f.key]?.trim() || '';
   await rejectCookies(page, 2500);
   const missing = [];
@@ -182,7 +199,7 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   const slots = fields.filter(f => f.type === 'file').sort((a, b) => b.required - a.required || b.named - a.named);
   for (const f of slots) {
     const file = files[fileKind(f)];
-    if (file && !attached.has(file)) { await at(f).setInputFiles(file); attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
+    if (file && !attached.has(file)) { await find(f); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
     else if (f.required && !attached.has(file)) missing.push(f.label);
   }
   if (files.resume && !attached.has(files.resume)) missing.push('Resume upload');
@@ -192,6 +209,7 @@ export async function fillForm(page, { frame, fields }, answers, files) {
     const v = given(f);
     try {
       if (!v) { if (f.required) missing.push(f.label); continue; }
+      await find(f);
       if (f.type === 'select') await at(f).selectOption({ label: f.options.find(o => same(o, v)) ?? v }, { timeout: 5000 });
       else if (f.type === 'buttons') await at(f).getByRole('button', { name: v, exact: true }).click({ timeout: 5000 });
       else if (f.type === 'checkbox') { if (/^(yes|true)$/i.test(v)) await at(f).setChecked(true, { force: true, timeout: 5000 }); else if (f.required) missing.push(f.label); }
@@ -205,7 +223,8 @@ export async function fillForm(page, { frame, fields }, answers, files) {
         await at(f).click({ timeout: 5000 });
         // City boxes search as you type, and find nothing for "Montréal, QC, Canada".
         const place = !f.options.length && /location|city/i.test(f.label + f.key);
-        if (await at(f).isEditable()) await at(f).fill((place ? v.split(',')[0] : v).slice(0, 60)); // some lists only open, you cannot type in them
+        if (await at(f).isEditable()) await at(f).fill((place ? v.split(',')[0] : v.replace(/^[^\p{L}\p{N}]*(\+\d+ )?(?=\p{L})/u, '')).slice(0, 60)); // "🇨🇦 +1 Canada" is found by "Canada"
+        // some lists only open, you cannot type in them
         const opts = frame.locator('.ant-select-dropdown:visible').first().locator('.ant-select-item-option').or(frame.locator('[role="option"]:visible:not(.ant-select-dropdown *)'));
         await page.waitForTimeout(1200);
         const found = () => opts.first().waitFor({ timeout: 6000 }).then(() => true, () => false);
@@ -233,14 +252,26 @@ export async function fillForm(page, { frame, fields }, answers, files) {
 const CAPTCHA = 'iframe[src*="hcaptcha.com"]:visible, iframe[src*="recaptcha/api2/bframe"]:visible, iframe[src*="recaptcha/api2/anchor"]:not([src*="size=invisible"]):visible, iframe[src*="challenges.cloudflare.com"]:visible';
 const DONE = /thank(s| you) for (applying|your (application|submission))|application (has been |was |is )?(successfully )?(submitted|received)|we('ve| have) received your application/i;
 
-// The site refuses this email address, or says it already has an application from it.
-const EMAIL_USED = /e-?mail( address)?\b.{0,40}\b(already|in use|been used|is taken)|already (applied|submitted an application|have an application)|duplicate application/i;
+const APPLIED = /(?<!\bif )\b(you(['’]ve| have)? already (applied|submitted an application)|already (have|received) (an|your) application)\b/i;
+// The site refuses this email address.
+const EMAIL_USED = /e-?mail( address)?\b.{0,40}\b(already|in use|been used|is taken)/i;
 // One short sentence at a time: a page can hold one huge line, and searching that whole froze the program.
 export const emailUsed = text => text.split(/[.!?\n]/).find(t => t.length < 500 && EMAIL_USED.test(t))?.trim();
 
+const SUBMITS = /^submit( (your )?application)?$|^(send|apply|apply now)$/i, NEXT = /^(next|continue|next (step|page)|(save|submit) (and|&) (continue|next))$/i;
+// Which visible buttons match, by position.
+async function buttonsLike(frame, what) {
+  const all = frame.locator('button:visible, input[type=submit]:visible, input[type=button]:visible').filter({ visible: true });
+  const names = await all.evaluateAll(els => els.map(e => e.disabled ? '' : (e.textContent || e.value || '').replace(/\s+/g, ' ').trim()));
+  return names.flatMap((t, i) => what.test(t) ? [all.nth(i)] : []);
+}
+const idOf = f => `${f.key}|${f.label}`;
+let windows = 0;
+
 /** Opens a visible window, fills the form, and submits only when `submit` is true and nothing is left for a person. */
-export async function apply({ url, saved = [], answers, files, submit, onState, waitForPerson = 20 * 60_000, alone = false, picture, byHand = false }) {
-  const headless = !!process.env.AUTOPILOT_HEADLESS, browser = await chromium.launch({ headless, args: ['--window-size=1280,950'] });
+export async function apply({ url, saved = [], answers, files, submit, onState, waitForPerson = 60 * 60_000, alone = false, picture, byHand = false, answerPage }) {
+  const headless = !!process.env.AUTOPILOT_HEADLESS, browser = await chromium.launch({ headless, args: ['--window-size=1280,950', `--window-position=${(windows % 6) * 70},${(windows++ % 6) * 45}`] }); // each one a step aside, so none hides another
+  let maySend = false; // true once we pressed submit or handed you the window
   try {
     const page = await browser.newPage(headless ? {} : { viewport: null }); // the page follows the window when you resize it
     const form = await open(page, url);
@@ -253,17 +284,20 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
     await rejectCookies(page); // some appear late
     let why = missing.length ? `Not filled: ${missing.join('; ')}` : await blocked() ? 'The site shows a CAPTCHA' : '';
     if (byHand) why = why || 'Filled in. Check it';
-    if (hasPages(page.url())) why = `First page filled in${missing.length ? `, except: ${missing.join('; ')}` : ''}. Check it, press Next and answer the rest`;
+    const next = await buttonsLike(form.frame, NEXT), pages = hasPages(page.url()) || (next.length === 1 && !(await buttonsLike(form.frame, SUBMITS)).length);
     if (!submit) return { status: 'practice', message: why || 'Practice run: everything filled, nothing sent.' };
     let pressed = false;
+    if (pages) {
+      if (alone) return { status: 'ready', message: 'This form has more than one page. Send this one by itself.' };
+      return await walk({ page, form, missing, why, byHand, files, answerPage, onState, waitForPerson, text, before, already, started: () => { maySend = true; } });
+    }
     if (!why) {
-      const buttons = form.frame.locator('button:visible, input[type=submit]:visible').filter({ visible: true });
-      const names = await buttons.evaluateAll(els => els.map(e => (e.textContent || e.value || '').trim() || e.value || ''));
-      const hits = names.flatMap((t, i) => /^submit( (your )?application)?$|^(send|apply|apply now)$/i.test(t) ? [i] : []);
+      const hits = await buttonsLike(form.frame, SUBMITS);
       if (hits.length !== 1) why = 'Could not tell which button submits';
-      else { onState?.('submitting', 'Pressing submit'); pressed = true; await buttons.nth(hits[0]).click(); }
+      else { onState?.('submitting', 'Pressing submit'); pressed = maySend = true; await hits[0].click(); }
     }
     if (why && alone) return { status: 'ready', message: `${why}. Send this one by itself.` }; // nothing was sent
+    if (why) maySend = true;
     if (why) onState?.('your_turn', `${why}. Finish it in the open browser window, then press submit there.`);
     const until = Date.now() + (why ? waitForPerson : 25_000);
     let end = until, asked = !!why;
@@ -271,6 +305,8 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
       if (page.isClosed() || !browser.isConnected()) break;
       if (!already && DONE.test(await text())) return { status: 'submitted', message: 'The site confirmed your application.' };
       const used = pressed && emailUsed(await text());
+      // It already has your application, so there is nothing left to send, and never with another address.
+      if (!already && APPLIED.test(await text()) && !APPLIED.test(before)) return { status: 'submitted', message: `The site already has your application for this role. It says: "${(await text()).split(/[.!?\n]/).find(t => t.length < 500 && APPLIED.test(t))?.trim() || 'already applied'}"` };
       if (used && !before.includes(used)) return { status: 'email_used', message: used.slice(0, 200) };
       if (alone && await blocked()) return { status: 'ready', message: 'The site asks for a CAPTCHA, so it was not sent. Send this one by itself and solve it in the window.' };
       if (!asked && (await blocked() || Date.now() > until - 1000)) {
@@ -284,5 +320,68 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
       await new Promise(r => setTimeout(r, 1000));
     }
     return { status: 'unconfirmed', message: pressed ? 'Submit was pressed, but the site never confirmed. Check your email before trying again.' : 'The window closed before the site confirmed. Mark it applied if you sent it.' };
-  } finally { await browser.close().catch(() => {}); }
+  } catch (e) {
+    const problem = e.message.split('\n')[0].slice(0, 150);
+    return maySend ? { status: 'unconfirmed', message: `The window stopped (${problem}). Check your email before trying again.` } : { status: 'ready', message: `I could not fill in the form, so nothing was sent (${problem}). Approve it again to retry.` };
+  } finally {
+    // Time to read what the site says before the window goes.
+    if (maySend && !headless) await new Promise(r => { const t = setTimeout(r, 10_000); browser.once('disconnected', () => { clearTimeout(t); r(); }); if (!browser.isConnected()) r(); });
+    await browser.close().catch(() => {});
+  }
+}
+
+/** Forms with several pages: fills each new page and presses Next. The last Submit is always yours, and so is a page with a question it cannot answer. */
+async function walk({ page, form, missing, why, byHand, files, answerPage, onState, waitForPerson, text, before, already, started }) {
+  const { frame } = form, seen = new Set(form.fields.map(idOf));
+  let n = 1, end = Date.now() + waitForPerson, waiting = 0, last = '', told = false;
+  const yours = say => { waiting = 0; onState?.('your_turn', say); };
+  // Page 1 was approved, a later page has only what is saved or known. Either way an open question stops it.
+  const goOn = async (left, note) => {
+    if (left.length || note) return yours(`Page ${n}: ${left.length ? `answer ${left.map(l => `"${l.slice(0, 90)}"`).join('; ')}` : note}, then press Next in the browser window. I fill in the pages after it.`);
+    const next = await buttonsLike(frame, NEXT);
+    if (next.length !== 1) return yours(`Page ${n} is filled in. Check it and continue in the browser window.`);
+    // Dayforce opens an empty job and school entry that blocks Next. Your resume has both, so close the ones still empty.
+    for (const [box, first] of [['workHistory', 'title'], ['educationHistory', 'degreeName']]) {
+      const e = frame.locator(`[id$="_${box}_0_${first}"]`);
+      if (await e.count() && !await e.inputValue()) await frame.locator(`[test-id="${box}-cancel-button"]`).click({ timeout: 3000 }).catch(() => {});
+    }
+    started();
+    const [press] = await buttonsLike(frame, NEXT); // looked up again: closing a box moves the buttons
+    if (!press || !await press.click({ timeout: 8000 }).then(() => true, () => false)) return yours(`Page ${n} is filled in. Check it and press Next in the browser window.`);
+    waiting = Date.now() + 20_000;
+  };
+  // Some boxes appear only after an answer, such as Province once the country is picked.
+  const revealed = async () => {
+    await page.waitForTimeout(1200);
+    const fields = (await within(frame.evaluate(scan), [])).filter(f => !seen.has(idOf(f)));
+    if (!fields.length) return [];
+    fields.forEach(f => seen.add(idOf(f)));
+    await readOptions(page, { frame, fields });
+    return fillForm(page, { frame, fields }, await answerPage?.(fields) || {}, {});
+  };
+  started();
+  missing = [...missing, ...await revealed()];
+  await goOn(missing, byHand ? 'check it' : missing.length ? '' : why);
+  while (Date.now() < end && !page.isClosed()) {
+    await new Promise(r => setTimeout(r, 1000));
+    const now = await text().catch(() => '');
+    if (!already && DONE.test(now)) return { status: 'submitted', message: 'The site confirmed your application.' };
+    if (!already && APPLIED.test(now) && !APPLIED.test(before)) return { status: 'submitted', message: 'The site already has your application for this role.' };
+    const fields = await within(frame.evaluate(scan), []), id = fields.map(idOf).join('\n'), steady = id === last;
+    last = id;
+    if (fields.length && steady && !fields.some(f => seen.has(idOf(f)))) {
+      n++; end = Date.now() + waitForPerson; waiting = 0; told = false;
+      fields.forEach(f => seen.add(idOf(f)));
+      onState?.('submitting', `Page ${n}: filling it in`);
+      try {
+        await readOptions(page, { frame, fields });
+        const answers = await answerPage?.(fields) || {};
+        const left = [...await fillForm(page, { frame, fields }, answers, fields.some(f => fileKind(f)) ? files : {}), ...await revealed()];
+        told = left.length > 0;
+        await goOn(left);
+      } catch (e) { if (page.isClosed()) break; yours(`Page ${n}: I could not fill it in (${e.message.split('\n')[0].slice(0, 100)}). Fill it in and press Next in the browser window.`); }
+    } else if (!told && steady && !(await buttonsLike(frame, NEXT).catch(() => [])).length && (await buttonsLike(frame, SUBMITS).catch(() => [])).length) { told = true; yours('Every page is filled in. Check it in the browser window, then press Submit there.'); }
+    else if (waiting && Date.now() > waiting) yours(`Page ${n}: the site did not move on. Look for a red message in the browser window, fix it and press Next.`);
+  }
+  return { status: 'unconfirmed', message: 'The window closed before the site confirmed. Mark it applied if you sent it.' };
 }

@@ -64,7 +64,7 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 - LinkedIn's public job pages are searched through Apify (`apify` > `linkedin` in `config.json`), without your LinkedIn account. LinkedIn's terms do not allow scraping; remove `linkedin` from `sources` to stop it. Applications go to the employer's own page when it can be found.
 - Curated boards are free and need no token: Remotive, Working Nomads, NoDesk, Jobspresso, 4 Day Week, Built In, Startup Jobs, a16z startups and Welcome to the Jungle (`curated` in `config.json`).
 - For a job without a form, it first asks Greenhouse, Lever and Ashby for the company's own openings (free), then Google.
-- `emails`: your main address first, then backups. A backup is only used after a site refuses the one before it, and you approve again first. After the last one it tries `name+1@`, `name+2@` and so on.
+- `emails`: your main address first, then backups. When a site refuses one, the application is sent again with the next by itself. After the last one it stops and offers `name+1@`, which you approve. If a site says you already applied, the job moves to Applied and nothing is sent again.
 - `jobRules`: your own words on where you want to work. They win over the ranking rules of the crawler.
 - Workday, iCIMS, Taleo and similar sites need your own account for each employer. You get the direct link and your documents, and you submit.
 
@@ -76,6 +76,18 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 - `HUNTER_API_KEY=` from hunter.io (free: 50 credits a month). Used when Treg finds nobody or cannot confirm the address.
 
 They get the company's website, job titles and that person's name, never your details. Sending needs the email login from the setup steps above. Nobody is emailed twice for two jobs.
+
+## Forms with several pages, and several forms at once
+
+When a form has more than one page, the tool fills each page and presses Next. It stops at a question nobody has answered yet, and it never presses the last Submit on these forms: that one is yours. Each window stays open for an hour after its last page change. While one window waits for you, you can approve another job and it opens beside it.
+
+## Lever forms
+
+Lever checks that a person is sending. The tool fills the form in and leaves Submit to you, so check it and send it in your own time. If Lever still refuses, use **Open the form in your own browser** on the job's page.
+
+## The list, day by day
+
+The list shows one day, today when you open it. Pick another date, press **All days**, or use **Still open from other days** below the list. Search looks through every day. **Send all complete** covers only the day you are looking at.
 
 ## Voluntary questions
 

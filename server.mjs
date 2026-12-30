@@ -6,10 +6,10 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
-import { apply, fileKind, asksCaptcha, isManualSite } from './form.mjs';
+import { apply, fileKind, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
 import { config, currentEngine, DATA, engines, installed, saveChoices, db, getJob, log, path, ROOT, run, update } from './lib.mjs';
-import { allowed, jobFiles, prepare, waiting } from './prepare.mjs';
-import { OUTCOMES, rememberAnswers, SHEET, swapEmail, takeSlot, writeSheet } from './records.mjs';
+import { allowed, answerPage, jobFiles, prepare, waiting } from './prepare.mjs';
+import { localDay, OUTCOMES, rememberAnswers, SHEET, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
 export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
 const token = randomBytes(24).toString('hex');
@@ -54,10 +54,10 @@ function isComplete(j, form, prep) {
 
 function publicJob(j) {
   const prep = j.prep ? JSON.parse(j.prep) : null, form = j.form ? JSON.parse(j.form) : null;
-  const { answers, gap_block, gap_questions, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
-  return { id: j.id, url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
-    status: j.status, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
-    formUrl: form?.url, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
+  const { answers, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
+  return { id: j.id, day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
+    status: j.status, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
+    formUrl: form?.url, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
     questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
 }
 
@@ -96,8 +96,23 @@ export function autoSend() {
   }
 }
 
-let line = Promise.resolve(); // one browser window at a time
+/** When the site refuses the email address, sends once more with each of your backup addresses. Never when it is unsure or already has your application. */
+export async function withBackupEmails(fields, prep, send) {
+  const values = () => Object.fromEntries(Object.entries(prep.answers).map(([k, a]) => [k, a.value || '']));
+  for (let r = await send(values()), left = config.emails.length - 1; ; left--) {
+    if (r.status !== 'email_used' || left < 1) return r;
+    const next = swapEmail(fields, prep.answers, config.emails);
+    if (!next || !config.emails.includes(next)) return r;
+    log(`  the site refused that email address, trying ${next}`);
+    r = await send(values());
+  }
+}
+
+let line = Promise.resolve(); // one form is filled at a time
 const background = (id, fn) => fn().catch(e => { log(e.message); update(id, { status: 'failed', message: e.message.slice(0, 300) }); });
+
+/** Waits its turn. Once a window is waiting for you, the next one may start, so several can be open side by side. */
+export const queue = (id, work) => { line = line.then(() => new Promise(next => background(id, () => work((status, message) => { update(id, { status, message }); if (status === 'your_turn') next(); })).finally(next))); };
 
 const looking = new Set();
 const actions = {
@@ -107,7 +122,7 @@ const actions = {
     if (!form.fields) throw new Error('This one has to be submitted by you');
     const clean = {};
     for (const f of form.fields) if (typeof answers?.[f.key] === 'string') clean[f.key] = answers[f.key];
-    const blank = form.fields.filter(f => f.required && f.type !== 'file' && !clean[f.key]?.trim());
+    const blank = form.fields.filter(f => f.required && !f.page && f.type !== 'file' && !clean[f.key]?.trim());
     if (blank.length) throw new Error(`Still needs an answer: ${blank.map(f => f.label).join('; ')}`);
     if (!process.env.AUTOPILOT_PRACTICE) takeSlot(form.url);
     rememberAnswers(form.fields, prep.answers, clean, j);
@@ -115,18 +130,22 @@ const actions = {
     update(j.id, { status: 'approved', message: 'Waiting for its turn', prep: JSON.stringify(prep) });
     const mine = jobFiles(j), cover = mine['cover_letter.pdf'];
     const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
-    line = line.then(() => background(j.id, async () => {
+    queue(j.id, async onState => {
       if (batch?.bad >= 2) return update(j.id, { status: 'ready', message: 'Not sent: the two before it were not confirmed, so I stopped.' });
       update(j.id, { status: 'submitting', message: 'Filling in the form' });
-      const r = await apply({ url: form.url, saved: form.fields, answers: clean, files, submit: !process.env.AUTOPILOT_PRACTICE, alone: !!batch, picture: join(mine.dir, 'not-confirmed.png'), onState: (status, message) => update(j.id, { status, message }) });
+      let turn = 0;
+      const r = await withBackupEmails(form.fields, prep, async answers => {
+        if (turn++) { if (!process.env.AUTOPILOT_PRACTICE) takeSlot(form.url); update(j.id, { status: 'submitting', prep: JSON.stringify(prep), message: 'The site refused that email address. Sending again with your backup email' }); }
+        return apply({ url: form.url, saved: form.fields, answers, files, submit: !process.env.AUTOPILOT_PRACTICE, byHand: youSubmit(form.url), alone: !!batch, picture: join(mine.dir, 'not-confirmed.png'), answerPage: fields => answerPage(j.id, fields), onState });
+      });
       if (batch) batch.bad = r.status === 'unconfirmed' ? batch.bad + 1 : 0;
       if (r.status === 'submitted') markApplied(j, r.message);
       else if (r.status === 'email_used') {
         const next = swapEmail(form.fields, prep.answers, config.emails);
-        update(j.id, { status: 'ready', prep: JSON.stringify(prep), message: `The site did not accept this application: "${r.message}". ${next ? `Your email is now ${next}. If you have not applied to this job before, approve it again.` : ''} If you have, press "I already applied".` });
+        update(j.id, { status: 'ready', prep: JSON.stringify(prep), message: `The site did not accept this application: "${r.message}". ${next ? `Your email is now ${next}. Approve it again to use that one.` : ''} If you applied before, press "I already applied".` });
       } else update(j.id, { status: r.status === 'practice' ? 'ready' : r.status, message: r.message });
       log(`${j.company} - ${j.title}: ${r.message}`);
-    }));
+    });
   },
   async recruiter(j) {
     if (looking.has(j.id)) throw new Error('Already looking');
@@ -152,7 +171,7 @@ const actions = {
     const prep = JSON.parse(j.prep || '{}');
     if (j.status !== 'needs_you' && !(j.status === 'ready' && prep.gap_questions?.length)) throw new Error('Nothing to answer');
     if (prep.trap && !prep.gap_questions.length && !trapOk) throw new Error('Choose continue or skip');
-    const said = `${prep.gap_questions.map(q => `Q: ${q}`).join('\n')}\nUser: ${String(text || 'skip').slice(0, 3000)}`;
+    const said = `${prep.gap_questions.map(q => `Q: ${q}`).join('\n')}\nUser: ${String(text || 'skip').slice(0, 9000)}`;
     if (remember && prep.gap_questions.length) appendFileSync(join(DATA, 'gap-answers.md'), `\n${said}\n`);
     update(j.id, { gap_answers: `${j.gap_answers}\n${trapOk ? '[TRAP OK]' : ''}\n${prep.gap_questions.length ? said : ''}`, status: 'preparing', message: 'Writing the documents' });
     background(j.id, () => prepare(j.id));
@@ -170,12 +189,12 @@ const actions = {
     const values = Object.fromEntries(form.fields.map(f => [f.key, typeof answers?.[f.key] === 'string' ? answers[f.key] : prep.answers?.[f.key]?.value || '']));
     const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
     update(j.id, { status: 'approved', message: 'Opening the form' });
-    line = line.then(() => background(j.id, async () => {
+    queue(j.id, async onState => {
       update(j.id, { status: 'submitting', message: 'Filling in the form. I will not press submit' });
-      const r = await apply({ url: form.url, saved: form.fields, answers: values, files, submit: true, byHand: true, onState: (status, message) => update(j.id, { status, message }) });
+      const r = await apply({ url: form.url, saved: form.fields, answers: values, files, submit: true, byHand: true, answerPage: fields => answerPage(j.id, fields), onState });
       if (r.status === 'submitted') markApplied(j, r.message); else update(j.id, { status: 'unconfirmed', message: r.message });
       log(`${j.company} - ${j.title}: ${r.message}`);
-    }));
+    });
   },
   applied(j) { markApplied(j, 'Marked applied by you'); },
   outcome(j, { value }) {

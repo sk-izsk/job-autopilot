@@ -37,6 +37,14 @@ const site = createServer((req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   if (req.url === '/submit') { let b = ''; req.setEncoding('latin1'); req.on('data', d => (b += d)); req.on('end', () => { received.push(b); res.end(page('<p>Thank you for applying!</p>')); }); return; }
   if (req.url === '/cookies') return res.end(FORM().replace('</form>', '</form><div id="ck" style="position:fixed;inset:0;z-index:9;background:#fff"><button type="button" onclick="document.title=\'accepted\'">Accept All</button><button type="button" onclick="ck.remove()">Reject All</button></div>'));
+  if (req.url === '/rebuild') return res.end(FORM().replace('</form>', '</form><script>setTimeout(() => document.querySelectorAll("[data-ap]").forEach(e => e.removeAttribute("data-ap")), 1500)</script>'));
+  if (req.url === '/twice') return res.end(FORM().replace('action="/submit"', 'action="/applied"'));
+  if (req.url === '/applied') { req.resume(); return res.end(page('<p>We couldn’t submit your application. It looks like you’ve already applied for this role within the last 90 days</p>')); }
+  // Three pages in one: Next only moves on when page 2 is answered, and "you" press Submit on page 3 two seconds later.
+  if (req.url === '/pages') return res.end(FORM().replace('<button type="submit">Submit application</button></form>', '</form><button type="button" id="next">Next</button>').replace('</script>', `;
+    let at = 1; next.onclick = () => { const f = document.querySelector('form');
+      if (at === 1) { at = 2; window.first = new FormData(f).get('email'); f.innerHTML = '<fieldset role="radiogroup"><legend>Convicted? *</legend><label><input type="radio">Yes</label><label><input type="radio" id="no">No</label></fieldset><label for="so">Start *</label><select id="so" name="start"><option value="">Pick</option><option>Now</option><option>Two weeks</option></select>'; so.onchange = () => { if (!f.querySelector('#late')) so.insertAdjacentHTML('afterend', '<label for="late">Which day? *</label><input id="late" required>'); }; }
+      else if (at === 2 && no.checked && so.value === 'Two weeks' && f.querySelector('#late')?.value) { at = 3; f.innerHTML = '<input type="hidden" name="email" value="' + first + '"><input type="hidden" name="start" value="paged"><p>Review</p><button type="submit" id="go">Submit</button>'; next.remove(); setTimeout(() => go.click(), 2500); } };</script>`));
   if (req.url === '/hang') return; // never answers
   if (req.url === '/slow') return res.end(FORM('<p id="st"></p><input type="hidden" name="stored" id="stored"><iframe src="/hang"></iframe>').replace('</form>', `</form><script>document.querySelector('input[type=file]').onchange = () => { st.textContent = 'Analyzing resume...'; setTimeout(() => { st.textContent = 'Success!'; stored.value = 'kept'; }, 5000); }</script>`));
   if (req.url === '/silent') return res.end(FORM('<p role="alert" id="al"></p>').replace('<form ', '<form onsubmit="al.textContent=\'Something went wrong\';return false" '));
@@ -146,6 +154,7 @@ test('voluntary questions: declined when optional, your answer when mandatory, n
   assert.equal(get('Are you Hispanic/Latino?', ['Yes', 'No']), 'No'); assert.equal(get('Sexual orientation', ['Gay', 'Straight']), '', 'never guessed');
   assert.equal(get('Are you 18 years of age or older?', ['Yes', 'No'], false), 'Yes');
   assert.equal(get('Do you need an accommodation for a disability?', ['Yes', 'No']), 'AI'); assert.equal(get('Country', ['Canada']), 'AI'); assert.equal(get('Gender', ['Male', 'Female'], true, ''), '');
+  assert.equal(get('According to the Employment Equity Act, are you an Indigenous person?', ['Yes', 'No'], false), ''); assert.equal(get('Male', ['yes'], false), '');
   assert.equal(answersFor(`${mine}\n- Languages: English`, []), '- Languages: English');
 });
 test('daily limit counts a whole application system, and resets the next day', () => {
@@ -270,7 +279,8 @@ test('a question whose id changed is matched by its exact text', async () => {
   const { matchAnswers } = await import('./form.mjs'), f = (key, label) => ({ key, label, type: 'radio' });
   assert.equal(matchAnswers([f('new', 'Visa?')], [f('old', 'Visa?')], { old: 'Yes' }).new, 'Yes');
   assert.equal(matchAnswers([f('new', 'Visa now?')], [f('old', 'Visa?')], { old: 'Yes' }).new, undefined);
-  assert.equal(matchAnswers([f('a', 'Dates')], [f('b', 'Dates'), f('c', 'Dates')], { b: '1', c: '2' }).a, undefined, 'two the same, so ask');
+  assert.equal(matchAnswers([f('a', 'Dates')], [f('b', 'Dates'), f('c', 'Dates')], { b: '1', c: '2' }).a, undefined, 'one more or less than before, so ask');
+  assert.deepEqual(matchAnswers([f('combobox:rc_select_4', 'Code'), f('combobox:rc_select_5', 'Code')], [f('combobox:rc_select_3', 'Code'), f('combobox:rc_select_4', 'Code')], { 'combobox:rc_select_4': '+1' }), { 'combobox:rc_select_4': '', 'combobox:rc_select_5': '+1' }, 'the second stays the second');
 });
 test('no phone number means no dialling country either', async () => {
   const { fillForm } = await import('./form.mjs'), { chromium } = await import('playwright'), b = await chromium.launch({ headless: true });
@@ -301,6 +311,51 @@ test('recruiters: the right person, a checked address, free calls only', async (
     assert.ok(!calls.some(u => /[?&](api_)?key=|token=/.test(u)), 'keys stay out of addresses');
     await assert.rejects(findPerson('acme.com', 'engineering', {}), /Add a Hunter or Treg key/);
   } finally { globalThis.fetch = real; }
+});
+test('on Lever you press Submit, elsewhere the tool may', async () => {
+  const { youSubmit } = await import('./form.mjs');
+  assert.ok(youSubmit('https://jobs.lever.co/acme/1/apply')); assert.ok(!youSubmit('https://jobs.dayforcehcm.com/a/b')); assert.ok(!youSubmit('https://job-boards.greenhouse.io/a/jobs/1'));
+});
+test('a window waiting for you lets the next one open beside it', async () => {
+  const { queue } = await import('./server.mjs'), steps = []; let finish; const you = new Promise(r => { finish = r; });
+  queue(-1, async on => { steps.push('A fills'); on('your_turn', ''); await you; steps.push('A done'); });
+  queue(-2, async () => { steps.push('B fills'); await new Promise(r => setTimeout(r, 30)); steps.push('B done'); }); // -1 and -2 are not real jobs
+  queue(-3, async () => { steps.push('C fills'); finish(); });
+  await you; await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(steps, ['A fills', 'B fills', 'B done', 'C fills', 'A done']);
+});
+test('a form with several pages is filled page by page, and Submit stays yours', async () => {
+  const says = [], asked = [], n = received.length;
+  const go = value => apply({ url: `${base}/pages`, answers, files: { resume }, submit: true, waitForPerson: 12_000, onState: (s, m) => says.push(`${s} ${m}`),
+    answerPage: async fields => { asked.push(fields.map(f => `${f.label}|${f.type}|${f.required}|${f.options}`)); return Object.fromEntries(fields.map(f => [f.key, /Convicted/.test(f.label) ? value : 'Two weeks'])); } });
+  const r = await go('No');
+  assert.equal(r.status, 'submitted', `${r.message} ${says}`); assert.equal(received.length, n + 1); assert.ok(received.at(-1).includes('paged'));
+  assert.deepEqual(asked, [['Convicted? *|radio|true|Yes,No', 'Start *|select|true|Now,Two weeks'], ['Which day? *|text|true|']]);
+  assert.match(says.at(-1), /your_turn Every page is filled in/);
+  says.length = 0; const left = await go(''); // nobody knows the answer: it stops there and says which one
+  assert.equal(left.status, 'unconfirmed'); assert.equal(received.length, n + 1); assert.match(says.at(-1), /your_turn Page 2: answer "Convicted/);
+  assert.equal((await apply({ url: `${base}/pages`, answers, files: { resume }, submit: true, alone: true })).status, 'ready', 'never in a batch');
+});
+test('a page that rebuilds itself after loading is still filled in', async () => {
+  const n = received.length, r = await apply({ url: `${base}/rebuild`, answers, files: { resume }, submit: true, waitForPerson: 3000 });
+  assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1); assert.ok(received.at(-1).includes('Test Person'));
+});
+test('"you already applied" counts as applied, and never tries another email', async () => {
+  const r = await apply({ url: `${base}/twice`, answers, files: { resume }, submit: true, waitForPerson: 3000 });
+  assert.equal(r.status, 'submitted', r.message); assert.match(r.message, /already has your application/);
+});
+test('a refused email is sent again with the backup one, once per address', async () => {
+  const { withBackupEmails } = await import('./server.mjs'), fields = [{ key: 'e', label: 'Email' }], main = config.emails[0], tried = [];
+  const send = say => async a => { tried.push(a.e); return say(a.e); }, prep = () => ({ answers: { e: { value: main, why: '' } } });
+  let p = prep(), r = await withBackupEmails(fields, p, send(e => e === main ? { status: 'email_used', message: 'used' } : { status: 'submitted', message: 'ok' }));
+  if (config.emails.length > 1) { assert.equal(r.status, 'submitted'); assert.deepEqual(tried, config.emails.slice(0, 2)); assert.equal(p.answers.e.value, config.emails[1]); }
+  tried.length = 0; r = await withBackupEmails(fields, prep(), send(() => ({ status: 'email_used', message: 'used' })));
+  assert.equal(r.status, 'email_used'); assert.deepEqual(tried, config.emails, 'each address once, then it stops');
+  tried.length = 0; await withBackupEmails(fields, prep(), send(() => ({ status: 'unconfirmed', message: '?' }))); assert.equal(tried.length, 1, 'never sent again when unsure');
+});
+test('when filling fails, nothing is lost and it can be approved again', async () => {
+  const r = await apply({ url: 'http://127.0.0.1:1/', answers, files: { resume }, submit: true });
+  assert.equal(r.status, 'ready'); assert.match(r.message, /nothing was sent/);
 });
 test('a cookie pop-up over the form is rejected, not accepted', async () => {
   const n = received.length, r = await apply({ url: `${base}/cookies`, answers, files: { resume }, submit: true });
@@ -367,8 +422,8 @@ test('whole path: gap question, documents, review page, approve', async () => {
   engines.codex = engines.claude = async ({ prompt, web }) => {
     if (web) { assert.ok(!prompt.includes('documentclass'), 'resume must not reach the web request'); return prompt.includes('simple web search') ? { urls: [`${base}/job`] } : { note: 'n' }; }
     prompts.push(prompt);
-    return round++ === 0 ? { ...doc, gap_questions: ['GraphQL?'], resume_latex: null, answers: [] }
-      : { ...doc, gap_questions: [], resume_latex: '\\documentclass{article}\\begin{document}Hi\\end{document}', answers: Object.entries(answers).map(([key, value]) => ({ key, value, why_blank: null })) };
+    return round++ === 0 ? { ...doc, gap_questions: ['GraphQL?'], gap_found: [], resume_latex: null, answers: [] }
+      : { ...doc, gap_questions: [], gap_found: [], resume_latex: '\\documentclass{article}\\begin{document}Hi\\end{document}', answers: Object.entries(answers).map(([key, value]) => ({ key, value, why_blank: null })) };
   };
   addJob({ url: `${base}/job`, title: 'Engineer', company: 'Fake Co', source: 'test', description: 'Write to hr@example.com', verdict: 'Apply', score: 80 });
   const { id } = db.prepare(`SELECT id FROM jobs WHERE company='Fake Co'`).get();

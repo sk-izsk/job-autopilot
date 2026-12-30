@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   status TEXT DEFAULT 'new', message TEXT DEFAULT '', prep TEXT, form TEXT, gap_answers TEXT DEFAULT '',
   email_status TEXT DEFAULT '', found_at TEXT DEFAULT CURRENT_TIMESTAMP, applied_at TEXT, outcome TEXT DEFAULT '')`);
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'outcome')) db.exec("ALTER TABLE jobs ADD COLUMN outcome TEXT DEFAULT ''");
+// The day a job entered your list, which can be later than the day a search found it.
+if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'listed_at')) db.exec('ALTER TABLE jobs ADD COLUMN listed_at TEXT');
 
 export function canonicalUrl(raw) {
   const u = new URL(raw);

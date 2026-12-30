@@ -6,7 +6,7 @@ import { config, DATA, db } from './lib.mjs';
 // ---------- spreadsheet ----------
 export const SHEET = join(DATA, 'Applications.csv');
 export const OUTCOMES = ['', 'Interview', 'Offer', 'Rejected', 'Withdrawn'];
-const localDay = (iso, plus = 0) => { const d = new Date(iso); d.setDate(d.getDate() + plus); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+export const localDay = (iso, plus = 0) => { const d = new Date(iso); d.setDate(d.getDate() + plus); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 // Company and job names come from the web: a leading = + - @ would run as a formula in Excel.
 const cell = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
 export function writeSheet() {
@@ -42,11 +42,14 @@ const VOLUNTARY = [
     'south asian': [/^(?!.*(american|native|alaska)).*\b(south asian|indian)\b/i, /^asian\b/i], 'east asian': [/\beast asian/i, /^asian\b/i], 'southeast asian': [/southeast asian/i, /^asian\b/i],
     black: [/\bblack\b/i], white: [/\bwhite\b|caucasian/i], 'middle eastern': [/middle eastern/i], indigenous: [/indigenous|first nations|american indian/i] }],
 ];
+const EQUITY = /^(fe)?male$|^(wo)?man$|employment equity|self.identif|indigenous|raciali[sz]ed|designated group|visible minorit/i;
 const ADULT = /\b(18|eighteen) (years|or (older|over))|(at least|over) (18|eighteen)\b/i;
 /** Your real answer only when the form makes the question mandatory. Otherwise "prefer not to answer", when the form offers it. */
 export function voluntary(fields, answers, text) {
   const mine = Object.fromEntries([...text.matchAll(/^- voluntary, ([^:(]+?)\s*(?:\([^)]*\))?:[ \t]*(.+)$/gim)].map(m => [m[1].toLowerCase(), m[2].trim()])), out = { ...answers };
-  const blank = why => ({ value: '', why });
+  const blank = why => ({ value: '', why }), decline = f => { const o = f.options?.find(o => DECLINE.test(o)); return o ? { value: o, why: '' } : blank(''); };
+  // Longer voluntary questions, such as Canada's Employment Equity ones.
+  for (const f of fields) if (!f.required && f.type !== 'file' && EQUITY.test(f.label)) out[f.key] = decline(f);
   for (const f of fields.filter(f => f.type !== 'file' && f.type !== 'checkbox' && f.options?.length)) {
     if (ADULT.test(f.label) && mine['18 or older']) { const o = f.options.find(o => new RegExp(`^${mine['18 or older']}\\b`, 'i').test(o)); if (o) out[f.key] = { value: o, why: '' }; continue; }
     const hit = f.label.length < 300 && !/accommodat|experience|spouse|clearance/i.test(f.label) && VOLUNTARY.find(([, q]) => q.test(f.label));
