@@ -124,6 +124,7 @@ export function useChoices(c) {
   if (c.limit) { config.maxJobs = c.limit; config.maxRankPerRun = c.limit * 5; }
   if (c.search !== undefined) config.search = c.search;
   if (c.apify !== undefined) config.useApify = c.apify;
+  if (Number.isInteger(c.apifyToken) && c.apifyToken >= 1 && c.apifyToken <= 3) config.apifyToken = c.apifyToken;
   if (c.usRemote !== undefined) config.usRemote = c.usRemote;
   spent.clear();
 }

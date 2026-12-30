@@ -12,6 +12,7 @@ header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-i
 #apify { position: relative; } #apify summary { border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; background: var(--card); }
 #apify ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; margin: 0; padding: 6px 14px; list-style: none; width: max-content; max-width: 90vw; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0005; }
 #apify li { padding: 6px 0; } #apify small { display: block; color: var(--dim); }
+#apify li button { display: block; width: 100%; text-align: left; border: 0; padding: 0; background: none; color: inherit; cursor: pointer; font: inherit; } #apify li button:hover, #apify li button:focus-visible { color: var(--go); }
 #work { flex-basis: 100%; display: grid; gap: 6px; } #work[hidden] { display: none; }
 #pct { font-size: 22px; } #work div { align-items: baseline; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; } progress { width: 100%; height: 8px; accent-color: var(--go); }
 h1 { font-size: 17px; margin: 0; } h2 { font-size: 21px; margin: 0; line-height: 1.25; } h3 { font-size: 15px; margin: 28px 0 8px; }
@@ -92,7 +93,10 @@ async function showApify() {
   const day = d => new Date(d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
   const used = all?.find(t => t.inUse), money = t => t.problem || `$${t.left.toFixed(2)} left`;
   $('#apify summary').textContent = on === false ? 'Apify: off' : !all ? 'Apify: could not check' : !all.length ? 'Apify: no token' : used ? `Apify ${used.token}: ${money(used)}` : 'Apify: every token rejected';
-  $('#apify ul').replaceChildren(...(all || []).map(t => el('li', {}, `Token ${t.token}${t.inUse ? ' (in use)' : ''}: ${money(t)}`, t.problem ? null : el('small', { textContent: `of $${t.total}, resets ${day(t.resets)}` }))));
+  $('#apify ul').replaceChildren(...(all || []).map(t => el('li', {}, el('button', { type: 'button', textContent: `Token ${t.token}${t.inUse ? ' (in use)' : ''}: ${money(t)}`, onclick: async e => {
+    e.currentTarget.disabled = true;
+    try { await api('/api/apify-token', { token: t.token }); $('#apify').open = false; await showApify(); } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+  }}), t.problem ? null : el('small', { textContent: `of $${t.total}, resets ${day(t.resets)}` }))));
   if (!all || all.some(t => t.problem === 'could not check')) setTimeout(showApify, 20_000);
 }
 document.addEventListener('click', e => { if (!$('#apify').contains(e.target)) $('#apify').open = false; });
