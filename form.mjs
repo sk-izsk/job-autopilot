@@ -151,7 +151,9 @@ export function pickPlace(options, value) {
   const home = hits.filter(i => parts(options[i]).includes('canada')); // a city on its own means the Canadian one
   return hits.length === 1 || (rest.length && hits.length) ? hits[0] : !rest.length && home.length === 1 ? home[0] : -1;
 }
-export const fileKind = f => /cover/i.test(f.label + f.key) ? 'cover' : /resume|résumé|\bcv\b/i.test(f.label + f.key) ? 'resume' : null;
+// Boxes for extra papers, such as "Additional Attachments", take the cover letter too. One that asks only for something else, such as a transcript, does not.
+const EXTRA = /\b(additional|other|supporting|supplementa\w+|extra|optional|more)\b.{0,20}\b(attachments?|documents?|files?|materials?|uploads?)\b/i;
+export const fileKind = f => { const t = `${f.label} ${f.key}`; return /cover/i.test(t) ? 'cover' : /resume|résumé|\bcv\b/i.test(t) ? 'resume' : EXTRA.test(t) ? 'cover' : null; };
 
 // A frame that never finishes loading, such as a CAPTCHA, must not hold everything up.
 const within = (promise, other, ms = 3000) => { let t; return Promise.race([promise.catch(() => other), new Promise(r => { t = setTimeout(r, ms, other); })]).finally(() => clearTimeout(t)); };
@@ -197,7 +199,7 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   const missing = [];
   const attached = new Set();
   // Some pages have an extra "autofill from resume" slot, so real (required, named) slots go first.
-  const slots = fields.filter(f => f.type === 'file').sort((a, b) => b.required - a.required || b.named - a.named);
+  const slots = fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named); // a real cover letter box before an "additional documents" one
   for (const f of slots) {
     const file = files[fileKind(f)];
     if (file && !attached.has(file)) { await find(f); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }

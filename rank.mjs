@@ -16,8 +16,18 @@ export async function readPosting(job) {
   return r;
 }
 
+/** The resume without name, email, phone and profile links. Scoring does not need them. */
+export function withoutContact(tex) {
+  const name = /\\Huge\s*(?:\\scshape\s*)?([^}\\]+)/.exec(tex)?.[1].match(/\p{L}{3,}/gu) || [];
+  // User names from profile links and emails also show up in personal website addresses.
+  const handles = [...tex.matchAll(/(?:linkedin\.com\/in|github\.com)\/([\w-]+)|([\w.+-]+)@[\w-]+\.\w/gi)].flatMap(m => (m[1] || m[2]).match(/[a-z]{4,}/gi) || []);
+  // The first centred block is the header: its links are personal websites.
+  const out = tex.replace(/\\begin\{center\}[\s\S]*?\\end\{center\}/, h => h.replace(/\\href\{https?:[^}]*\}\{[^}]*\}/g, '[profile]')).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/(?:https?:\/\/)?(?:www\.)?(?:linkedin\.com\/in|github\.com)\/[\w-]+/gi, '[profile]').replace(/(?:\+?1[ .-]*)?\(?\b\d{3}\)?[ .-]*\d{3}[ .-]*\d{4}\b/g, '[phone]');
+  const sites = [...new Set(handles)].reduce((t, h) => t.replace(new RegExp(`(?:https?://)?[\\w.-]*${h}[\\w-]*\\.[a-z][\\w./-]*`, 'gi'), '[profile]'), out);
+  return name.reduce((t, w) => t.replace(new RegExp(`(?<!\\p{L})${w}(?!\\p{L})`, 'giu'), '[name]'), sites);
+}
 async function score(jobs, profile, chars) {
-  const resume = RESUMES[profile].map(f => readIf(join(path('crawler'), f))).join('\n\n');
+  const resume = withoutContact(RESUMES[profile].map(f => readIf(join(path('crawler'), f))).join('\n\n'));
   const r = await ask({
     task: chars ? 'firstLook' : 'ranking', step: chars ? 'First look at new jobs' : 'Full scoring',
     schema: obj({ jobs: list(obj({ id: { type: 'integer' }, score: { type: 'integer' }, tier: str, verdict: { type: 'string', enum: ['Apply', 'Maybe', 'Skip'] },

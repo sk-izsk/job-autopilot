@@ -12,7 +12,7 @@ process.env.AUTOPILOT_HEADLESS = '1';
 process.env.AUTOPILOT_PORT = '5689';
 process.env.AUTOPILOT_ENGINE = 'claude';
 process.env.AUTOPILOT_NO_APIFY = '1'; // tests never spend credits
-const { addJob, aiFor, profileOf, ask, canonicalUrl, config, db, engines, getJob, LimitError, update, wrongShape, obj, list, str, usage } = await import('./lib.mjs');
+const { addJob, aiFor, profileOf, allSteps, ask, canonicalUrl, checkSteps, config, db, engines, getJob, LimitError, update, useChoices, wrongShape, obj, list, str, usage } = await import('./lib.mjs');
 const { apply, readForm } = await import('./form.mjs');
 
 const { findDirect, sameTitle } = await import('./find.mjs');
@@ -48,6 +48,7 @@ const site = createServer((req, res) => {
   if (req.url === '/hang') return; // never answers
   if (req.url === '/slow') return res.end(FORM('<p id="st"></p><input type="hidden" name="stored" id="stored"><iframe src="/hang"></iframe>').replace('</form>', `</form><script>document.querySelector('input[type=file]').onchange = () => { st.textContent = 'Analyzing resume...'; setTimeout(() => { st.textContent = 'Success!'; stored.value = 'kept'; }, 5000); }</script>`));
   if (req.url === '/silent') return res.end(FORM('<p role="alert" id="al"></p>').replace('<form ', '<form onsubmit="al.textContent=\'Something went wrong\';return false" '));
+  if (req.url === '/attachments') return res.end(FORM('<label for="more">Additional Attachments</label><p>Cover Letter, Portfolio, Projects, etc</p><input id="more" type="file" name="more">'));
   if (req.url === '/two-buttons') return res.end(FORM().replace('<h1>', '<button type="button">Apply</button><h1>'));
   if (req.url === '/country') return res.end(FORM('<label for="loc">Location *</label><input id="loc" role="combobox" name="loc" required autocomplete="off"><ul id="cs"></ul>').replace('</form>', `</form><script>loc.oninput = () => cs.innerHTML = ['Canada', 'France'].filter(c => loc.value && c.startsWith(loc.value)).map(c => '<li role="option">' + c + '</li>').join(''); cs.onclick = e => { loc.value = e.target.textContent; cs.innerHTML = ''; }</script>`));
   if (req.url === '/used') return res.end(FORM().replace('action="/submit"', 'action="/refuse"'));
@@ -101,31 +102,34 @@ test('a required question without an approved answer stops the submit', async ()
   const r = await apply({ url: `${base}/extra`, answers, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => (state = [s, m]) });
   assert.equal(r.status, 'unconfirmed'); assert.equal(state[0], 'your_turn'); assert.match(state[1], /Salary/); assert.equal(received.length, n);
 });
-test('AI switches when a limit is hit, and not on other errors', async () => {
+test('a step uses its backup when its AI fails, and stops asking one that is out', async () => {
   const real = { ...engines };
-  engines.claude = async () => { throw new Error('broken'); }; engines.codex = async () => ({ by: 'codex' });
-  await assert.rejects(ask({ task: 'writing' }), /broken/);
-  engines.claude = async () => { throw new LimitError('usage limit'); };
-  assert.deepEqual(await ask({ task: 'writing' }), { by: 'codex' });
+  let asked = 0; engines.claude = async () => { asked++; throw new Error('broken'); }; engines.codex = async () => ({ by: 'codex' });
+  assert.deepEqual(await ask({ task: 'writing' }), { by: 'codex' }); await ask({ task: 'writing' }); await ask({ task: 'writing' }); assert.equal(asked, 2, 'after two failures in a row it is left alone');
+  useChoices({}); asked = 0; engines.claude = async () => { asked++; throw new LimitError('usage limit'); };
+  assert.deepEqual(await ask({ task: 'writing' }), { by: 'codex' }); await ask({ task: 'writing' }); assert.equal(asked, 1);
+  // Without a backup the error comes back as it is.
+  const was = allSteps().writing; useChoices({ advanced: true, steps: { writing: { ...was, backup: null } } }); engines.claude = async () => { throw new Error('broken'); };
+  await assert.rejects(ask({ task: 'writing' }), /broken/); useChoices({ advanced: false, steps: { writing: was } });
   Object.assign(engines, real);
 });
 test('tokens are saved per step and model, also for a call that failed', async () => {
   const real = { ...engines };
   engines.claude = engines.codex = async ({ onUse }) => { onUse({ model: 'm1', input: 100, cached: 20, output: 5, cost: 0.5 }); return {}; };
-  await ask({ task: 'writing', step: 'Token test' }); await ask({ task: 'writing', step: 'Token test' });
+  useChoices({}); await ask({ task: 'writing', step: 'Token test' }); await ask({ task: 'writing', step: 'Token test' });
   engines.claude = engines.codex = async () => { throw new Error('broken'); };
   await assert.rejects(ask({ task: 'writing', step: 'Token test 2' }), /broken/);
   Object.assign(engines, real);
   const of = s => { const { engine, ...r } = usage(1).steps.find(r => r.step === s); return r; };
   assert.deepEqual(of('Token test'), { step: 'Token test', model: 'm1', calls: 2, known: 2, input: 200, cached: 40, output: 10, cost: 1 });
-  assert.equal(of('Token test 2').calls, 1); assert.equal(of('Token test 2').known, 0);
+  assert.equal(of('Token test 2').calls, 1); assert.equal(usage(1).steps.filter(r => r.step === 'Token test 2').length, 2, 'the first AI and its backup'); assert.equal(of('Token test 2').known, 0);
 });
 test('never switches to an AI you did not list', async () => {
   const real = { ...engines }; let asked = 0;
   engines.claude = engines.codex = async () => { throw new LimitError('usage limit'); };
   engines.gemini = engines.opencode = async () => { asked++; return {}; };
-  await assert.rejects(ask({ task: 'writing' }), LimitError); assert.equal(asked, 0);
-  Object.assign(engines, real);
+  useChoices({}); await assert.rejects(ask({ task: 'writing' }), LimitError); assert.equal(asked, 0);
+  Object.assign(engines, real); useChoices({});
 });
 test('AI replies with a wrong shape are caught', () => {
   const s = obj({ n: { type: 'integer' }, l: list(str), m: { type: ['string', 'null'] } });
@@ -154,11 +158,11 @@ test('phone, address and pronouns only go to forms that require them', () => {
   assert.equal(r.Phone.value, ''); assert.equal(r['Street address'].value, 'x'); assert.equal(r['Email address'].value, 'a@b.c');
   assert.ok(leaked(mine, 'call (555) 010-7788')); assert.ok(leaked(mine, '1 Test Road')); assert.ok(!leaked(mine, 'Hello')); assert.ok(!leaked('- Phone (x):', 'Hello'));
 });
-test('voluntary questions: declined when optional, your answer when mandatory, never shown to the AI', async () => {
+test('voluntary questions: your saved answer, declined without one, never shown to the AI', async () => {
   const { voluntary } = await import('./records.mjs'), mine = ['gender: Non-binary', 'ethnicity: East Asian', 'hispanic: No', 'veteran (only if required): No', 'disability: No', 'lgbtq: No', '18 or older (always): Yes'].map(l => `- Voluntary, ${l}`).join('\n');
   const get = (label, options, required = true, text = mine) => voluntary([{ key: 'k', label, options, required, type: 'select' }], { k: { value: 'AI', why: '' } }, text).k.value;
   const race = ['Hispanic or Latino', 'American Indian or Alaska Native', 'Asian (Not Hispanic or Latino)', 'Decline to self-identify'];
-  assert.equal(get('Race', race), race[2]); assert.equal(get('Race', race, false), race[3]);
+  assert.equal(get('Race', race), race[2]); assert.equal(get('Race', race, false), race[2]); assert.equal(get('Race', race, false, ''), '', 'optional and no answer saved: left empty'); assert.equal(get('Race', race, true, ''), race[3]); assert.equal(get('Race', race, false, '- Voluntary, ethnicity (only if required): East Asian'), ''); assert.equal(get('Sexual orientation', ['Gay', 'Straight', 'Prefer not to say'], false), '', 'never guessed');
   assert.equal(get('Ethnic background', ['Southeast Asian', 'South Asian', 'East Asian']), 'East Asian'); assert.equal(get('Race', ['White', 'American Indian']), '');
   assert.equal(get('Race', ['American Indian', 'Asian'], true, '- Voluntary, ethnicity: South Asian'), 'Asian', 'not American Indian');
   assert.equal(get('Gender identity', ['Female', 'Male', 'Non-binary', "I don't wish to answer"]), 'Non-binary'); assert.equal(get('Gender', ['Woman', 'Man'], false), '');
@@ -168,6 +172,13 @@ test('voluntary questions: declined when optional, your answer when mandatory, n
   assert.equal(get('Are you 18 years of age or older?', ['Yes', 'No'], false), 'Yes');
   assert.equal(get('Do you need an accommodation for a disability?', ['Yes', 'No']), 'AI'); assert.equal(get('Country', ['Canada']), 'AI'); assert.equal(get('Gender', ['Male', 'Female'], true, ''), '');
   assert.equal(get('According to the Employment Equity Act, are you an Indigenous person?', ['Yes', 'No'], false), ''); assert.equal(get('Male', ['yes'], false), '');
+  assert.equal(voluntary([{ key: 'k', label: 'Your age?', options: ['Under 30', 'I prefer not to answer'], required: false, type: 'radio' }], { k: { value: 'I prefer not to answer' } }, mine).k.value, '');
+  const more = `${mine}\n- Voluntary, age: 41\n- Voluntary, sexual orientation: Bisexual`, ages = ['Under 30', '30-39', '40-49', '50 or older', 'I prefer not to answer'];
+  assert.equal(get('What is your current age?', ages, false, more), '40-49'); assert.equal(get('What is your current age?', ['Under 40', '40+'], false, more), '40+'); assert.equal(get('What is the average age range of your users?', ['Kids', 'Adults'], false, more), 'AI');
+  assert.equal(get('How do you identify your sexual orientation?', ['Heterosexual / straight', 'Bisexual', 'Gay'], false, more), 'Bisexual'); assert.equal(get('Sexual orientation', ['Bisexual', 'Heterosexual'], false, '- Voluntary, sexual orientation: Straight'), 'Heterosexual');
+  const tick = o => ({ key: o, label: `Which ethnicity? - ${o}`, type: 'checkbox', options: ['yes'], required: false }), no = { key: 'no', label: 'Which ethnicity?', type: 'checkboxes', options: ['I prefer not to answer'], required: false };
+  const many = voluntary([tick('Asian or Asian American'), tick('White'), no], {}, mine);
+  assert.deepEqual([many['Asian or Asian American'].value, many.White.value, many.no.value], ['yes', '', ''], 'one box per choice'); assert.equal(voluntary([tick('White'), no], {}, '').no.value, '');
   assert.equal(answersFor(`${mine}\n- Languages: English`, []), '- Languages: English');
 });
 test('daily limit counts a whole application system, and resets the next day', () => {
@@ -181,15 +192,58 @@ test('spreadsheet cannot run formulas from job titles', () => {
   db.prepare("UPDATE jobs SET applied_at='2026-12-01T17:00:00Z' WHERE url='https://evil.com/1'").run(); writeSheet();
   const s = readFileSync(SHEET, 'utf8'); assert.ok(s.includes(`"Évil, ""Inc""","'=HYPERLINK(""http://x"")","Applied","2026-12-01","2026-12-08"`), s);
 });
-test('each kind of work gets its own model, and only the AI you typed it for changes', () => {
-  assert.deepEqual(aiFor('claude', 'firstLook'), config.ai.claude.light); assert.deepEqual(aiFor('claude', 'writing'), config.ai.claude.strong);
-  assert.throws(() => aiFor('claude', 'nope'), /config\.json/);
-  const dir = mkdtempSync(join(tmpdir(), 'choices-')), get = env => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', "const l = await import(process.argv[1]); console.log(JSON.stringify([l.currentEngine(), l.aiFor(l.currentEngine(), 'writing'), l.aiFor('codex', 'writing'), l.config.maxJobs]))", join(import.meta.dirname, 'lib.mjs')], { env: { ...process.env, AUTOPILOT_DATA: dir, ...env } }));
-  const typed = { AUTOPILOT_ENGINE: 'opencode', AUTOPILOT_STRONG: 'openrouter/x:free:low' }, own = { model: 'openrouter/x:free', effort: 'low' };
-  assert.deepEqual(get(typed), ['opencode', own, config.ai.codex.strong, config.maxJobs]);
-  // The start screen wins inside a run, typed options win when the dashboard opens.
-  const mine = { model: 'haiku', effort: '' }; writeFileSync(join(dir, 'choices.json'), JSON.stringify({ engine: 'claude', ai: { claude: { strong: mine } }, limit: 4 }));
-  assert.deepEqual(get({ ...typed, AUTOPILOT_STEP: '1' }), ['claude', mine, config.ai.codex.strong, 4]); assert.deepEqual(get(typed).slice(0, 2), ['opencode', own]);
+test('one AI for everything, or one per step when that is switched on', async () => {
+  assert.throws(() => aiFor('nope'), /config\.json/);
+  const dir = mkdtempSync(join(tmpdir(), 'choices-')), get = env => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', "const l = await import(process.argv[1]); console.log(JSON.stringify([l.aiFor('writing'), l.aiFor('firstLook'), l.config.maxJobs]))", join(import.meta.dirname, 'lib.mjs')], { env: { ...process.env, AUTOPILOT_ENGINE: '', AUTOPILOT_DATA: dir, ...env } }));
+  const typed = { AUTOPILOT_ENGINE: 'opencode', AUTOPILOT_STRONG: 'openrouter/x:free:low' }, own = { engine: 'opencode', model: 'openrouter/x:free', effort: 'low' }, only = ({ backup, ...x }) => x;
+  const save = c => writeFileSync(join(dir, 'choices.json'), JSON.stringify(c)), mine = { engine: 'gemini', model: 'pro', effort: 'high' }, step = { engine: 'codex', model: 'y', effort: 'max', backup: null };
+  // Easy mode: the same AI and model for every step, and saved step choices wait until they are switched on.
+  assert.deepEqual(get(typed).slice(0, 2).map(only), [own, own]); assert.deepEqual(...get({}).slice(0, 2));
+  save({ simple: mine, steps: { writing: step }, limit: 4 }); assert.deepEqual(get({}).slice(0, 2).map(only), [mine, mine]);
+  // The Settings page wins inside a run, typed options win when the dashboard opens.
+  assert.deepEqual([only(get({ ...typed, AUTOPILOT_STEP: '1' })[0]), get({ AUTOPILOT_STEP: '1' })[2]], [mine, 4]); assert.deepEqual(only(get(typed)[0]), own);
+  save({ simple: mine, advanced: true, steps: { writing: step } }); const [writing, first] = get({ AUTOPILOT_STEP: '1' }); assert.deepEqual(writing, step); assert.notEqual(first.engine, 'gemini');
+  const light = get({ ...typed, AUTOPILOT_LIGHT: 'z:high' }); assert.deepEqual([only(light[0]), light[1].model], [own, 'z']);
+});
+test('scoring gets the resume without contact details', async () => {
+  const { withoutContact } = await import('./rank.mjs');
+  const out = withoutContact(String.raw`\textbf{\Huge \scshape Ann Maria Testova} \\ +1 415-555-0134 | (415) 555-0134 | \href{mailto:ann.t@example.com}{ann.t@example.com} | https://linkedin.com/in/annt | \href{https://testova.dev}{site} github.com/ann-t/tool github.com/testy99 blog at testy.example.org/post. Toronto, 2019 - 2024, 120,000 users`);
+  assert.equal(withoutContact(String.raw`\begin{center}\href{https://me.dev}{me.dev}\end{center} \href{https://work.com}{work}`), String.raw`\begin{center}[profile]\end{center} \href{https://work.com}{work}`);
+  assert.doesNotMatch(out, /Ann\b|Maria|Testova|555|example\.com|annt|ann-t|testy/i); assert.match(out, /Toronto, 2019 - 2024, 120,000 users/); assert.match(out, /tool/);
+});
+test('several links can be pasted at once', async () => {
+  const { splitLinks } = await import('./server.mjs');
+  assert.deepEqual(splitLinks('https://a.com/1, https://b.com/2,https://c.com/3\nhttps://d.com/4; https://a.com/1 ,'), { links: ['https://a.com/1', 'https://b.com/2', 'https://c.com/3', 'https://d.com/4'], bad: [] });
+  assert.deepEqual(splitLinks('https://a.com/jobs/x,y,z?back=https://e.com hello, javascript:alert(1)'), { links: ['https://a.com/jobs/x,y,z?back=https://e.com'], bad: ['hello', 'javascript:alert(1)'] });
+  assert.deepEqual(splitLinks(undefined).links, []);
+});
+test('settings are checked before they are saved', async () => {
+  const { checkSettings } = await import('./server.mjs'), ai = { engine: 'codex', model: 'gpt-6.2-sol', effort: 'ultra' };
+  assert.deepEqual(checkSettings({ limit: 5 }), { limit: 5 }); assert.deepEqual(checkSettings({ simple: ai, advanced: true }), { simple: ai, advanced: true });
+  const { steps } = checkSettings({ steps: { writing: { ...ai, backup: { engine: 'opencode', model: 'openrouter/~x/y:free', effort: 'thinking' } } } });
+  assert.equal(steps.writing.effort, 'ultra'); assert.equal(steps.writing.backup.engine, 'opencode'); assert.ok(steps.ranking, 'the other steps stay');
+  for (const bad of [{ limit: null }, { limit: 0 }, { minScore: 101 }, { profiles: [] }, { send: 'x' }, { simple: { ...ai, model: '--yolo' } }, { steps: { nope: ai } }, { steps: { writing: { ...ai, model: '--yolo' } } }, { steps: { writing: { ...ai, engine: 'constructor' } } }]) assert.throws(() => checkSettings(bad), undefined, JSON.stringify(bad));
+});
+test('a model on your own computer: waits while it loads, one request at a time, and the backup when it is off', async () => {
+  const real = { ...engines }, was = allSteps().ranking, port = site.address().port;
+  const bin = mkdtempSync(join(tmpdir(), 'bin-')), models = [[port, 'up'], [1, 'off']].map(([p, id]) => ({ id, providerID: 'lmstudio', settings: { baseURL: `http://127.0.0.1:${p}/v1`, apiKey: 'secret-key' }, variants: [{ id: 'low' }], cost: [] }));
+  writeFileSync(join(bin, 'opencode'), `#!/bin/sh\ncat <<'X'\n${JSON.stringify({ data: models })}\nX\n`, { mode: 0o755 });
+  const PATH = process.env.PATH; process.env.PATH = `${bin}:${PATH}`;
+  try {
+    const seen = []; let now = 0, most = 0;
+    engines.opencode = async ({ prompt }) => { most = Math.max(most, ++now); await new Promise(r => setTimeout(r, 30)); now--; seen.push(prompt.includes('"yes"') ? 'load' : 'work'); return {}; };
+    engines.claude = async () => ({ by: 'claude' });
+    const use = model => useChoices({ advanced: true, steps: { ranking: { engine: 'opencode', model, effort: 'low', backup: { engine: 'claude', model: 'haiku', effort: '' } } } });
+    use('lmstudio/up'); await Promise.all([1, 2, 3].map(() => ask({ task: 'ranking', prompt: 'hello' })));
+    assert.deepEqual(seen, ['load', 'work', 'work', 'work']); assert.equal(most, 1);
+    // An effort the model does not have is left out, because OpenCode would refuse the request.
+    writeFileSync(join(bin, 'opencode'), `#!/bin/sh\necho "$@" > ${join(bin, 'args')}\nprintf '%s\\n' '{"type":"text","part":{"text":"{}"}}'\n`, { mode: 0o755 });
+    for (const [effort, sent] of [['high', 'lmstudio/up'], ['low', 'lmstudio/up#low']]) { await real.opencode({ prompt: 'x', schema: obj({}), model: 'lmstudio/up', effort }).catch(() => {}); assert.ok(readFileSync(join(bin, 'args'), 'utf8').split(/\s/).includes(sent), sent); }
+    use('lmstudio/off'); assert.deepEqual(await ask({ task: 'ranking', prompt: 'hello' }), { by: 'claude' }); assert.equal(seen.length, 4);
+    assert.match((await checkSteps(['ranking']))[0], /backup.*does not answer/); useChoices({ advanced: true, steps: { ranking: { ...allSteps().ranking, backup: null } } });
+    await assert.rejects(checkSteps(['ranking']), /Full scoring: .*no backup/);
+    assert.ok(!readFileSync(join(process.env.AUTOPILOT_DATA, 'opencode-models.json'), 'utf8').includes('secret-key'), 'keys are never copied');
+  } finally { process.env.PATH = PATH; Object.assign(engines, real); useChoices({ advanced: false, steps: { ranking: was } }); }
 });
 test('support jobs get the support resume, account sites are left to you', async () => {
   assert.equal(profileOf('Senior Technical Support Specialist'), 'support'); assert.equal(profileOf('Frontend Engineer'), 'engineering'); assert.equal(profileOf('Customer Support Manager'), 'engineering');
@@ -275,6 +329,14 @@ test('a window that needs you stays open and says why, also when you send severa
   assert.equal(a.status, 'unconfirmed'); assert.match(s.at(-1), /your_turn .*Salary/); assert.equal(received.length, n);
   await apply({ url: `${base}/silent`, answers, files: { resume }, submit: true, waitForPerson: 2000, picture: shot, onState });
   assert.match(s.at(-1), /your_turn I pressed submit.*It says: "Something went wrong"/); assert.ok(existsSync(shot));
+});
+test('the cover letter goes into an additional attachments box, required or not', async () => {
+  const { fileKind } = await import('./form.mjs'), kind = label => fileKind({ label, key: 'file:x' });
+  for (const l of ['Additional Attachments', 'Other documents', 'Supporting files', 'Cover letter']) assert.equal(kind(l), 'cover', l);
+  assert.equal(kind('Attach resume or additional documents'), 'resume'); assert.equal(kind('Transcript'), null); assert.equal(kind('Upload file'), null);
+  const cover = join(process.env.AUTOPILOT_DATA, 'c.pdf'); writeFileSync(cover, '%PDF-1.4 cover');
+  const r = await apply({ url: `${base}/attachments`, answers, files: { resume, cover }, submit: true, waitForPerson: 2000 });
+  assert.equal(r.status, 'submitted', r.message); assert.match(received.at(-1), /name="more"; filename="c.pdf"/); assert.match(received.at(-1), /name="resume"; filename="r.pdf"/);
 });
 test('presses "Submit application" when the page also has an Apply button', async () => {
   const n = received.length, r = await apply({ url: `${base}/two-buttons`, answers, files: { resume }, submit: true, waitForPerson: 2000 });

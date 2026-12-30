@@ -8,23 +8,23 @@ On a new computer, copy `config.example.json` to `config.json` first and fill in
 
 | Command | What it does |
 |---|---|
-| `jobpilot` | Open the dashboard. Pick the jobs, how many, which AI, real or practice, then press **Start** |
+| `jobpilot` | Open the dashboard, then press **Find new jobs** |
 | `jobpilot --now` | Start right away with the options you used last time |
 | `jobpilot --setup` | Only open n8n, for your email login |
 
-Your choices are remembered in `data/choices.json` and win over `config.json`. Real or practice is asked every time. `jobpilot --help` lists options that fill in the start screen for you.
+Your choices are remembered in `data/choices.json` and win over `config.json`. Change them under **Settings**. `jobpilot --help` lists options for one-off changes.
 
-Under **What should I do?** on the start screen:
+On the home page:
 
-- **Search, score and write**: a full run. It scores only what this search finds. A source that gave results in the last 6 hours (`searchEveryHours`) is skipped, unless you tick **Search again anyway**.
-- **Only write the next batch**: no search and no scoring. It writes the best jobs already waiting. Same as `--no-search`.
-- **Score older jobs, then write**: no search. For jobs that were found but never scored.
+- **Find new jobs**: a full run. It scores only what this search finds. A source that gave results in the last 6 hours (`searchEveryHours`) is skipped, unless you press **Search them again anyway**.
+- **Write the next batch**: no search and no scoring. It writes the best jobs already waiting. Same as `--no-search`.
+- **Score older jobs**: no search. For jobs that were found but never scored.
 
-**Lowest score worth applying to** decides what is written. The number of applications is a maximum: when only 6 jobs score high enough, 6 are written.
+**Lowest score** in Settings decides what is written. The number of applications is a maximum: when only 6 jobs score high enough, 6 are written.
 
-Under **Send for real?**:
+Under **Sending** in Settings:
 
-- **Automatic**: complete applications are sent by themselves, including ones already ready from before. You are left with missing answers, agreements, CAPTCHAs, postings with a warning, and sites it cannot fill. Lever (`jobs.lever.co`) shows a CAPTCHA on every application, so those always wait for you. It sends at most one per company in 7 days, keeps the daily limit per site, and stops after two in a row that a site did not confirm. A window that needs you stays open for an hour, also with **Send all complete**. **Stop sending** turns it off. You choose it again for each run.
+- **Automatic**: complete applications are sent by themselves, including ones already ready from before. You are left with missing answers, agreements, CAPTCHAs, postings with a warning, and sites it cannot fill. Lever (`jobs.lever.co`) shows a CAPTCHA on every application, so those always wait for you. It sends at most one per company in 7 days, keeps the daily limit per site, and stops after two in a row that a site did not confirm. A window that needs you stays open for an hour, also with **Send all complete**. **Stop sending** stops it for this run. The setting stays, so the next run sends by itself again until you change it.
 - **Ask me first**: nothing is sent until you press a button.
 - **Practice**: forms are filled, never sent.
 
@@ -34,7 +34,7 @@ A job under **Check if it went through** has an **Open it filled in** button: it
 
 **Apply yourself** holds jobs with no form it can fill (LinkedIn, sites that need a login). The documents are written; you send them, then press **I already applied**. If you find the employer's own form, paste its address there and it fills it in. Each job has its own address, so a reload keeps your place.
 
-The checkbox beside **Apify** turns Apify off: LinkedIn, Google and Hiring Cafe are then skipped, and company pages are looked up by the AI instead. **Include US remote jobs?** on the start screen leaves out jobs whose location says US only. Both are remembered.
+**Use Apify** in Settings can be turned off: LinkedIn, Google and Hiring Cafe are then skipped, and company pages are looked up by the AI instead. **US remote jobs**, when unticked, leaves out jobs whose location says US only. Both are remembered.
 
 **Send all complete** (green, top left) lists every job that needs nothing from you. Untick any you do not want, then press **Send**. They go one at a time. Jobs with an agreement start unticked. A job the site did not confirm is never sent again by itself, and two of those in a row stop the rest.
 
@@ -54,17 +54,20 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 
 ## Change the AI
 
-- Pick it on the start screen. It is remembered for next time. The versions offered there come from `models` in `config.json`, and for Codex from your account. An exact version such as `claude-sonnet-5-6` never changes by itself; plain `sonnet` always means the newest. **Another version...** takes any name.
+- **Settings** on the dashboard has everything: jobs, sending, the AI for each step and Apify. Changes save by themselves, **Save** confirms it, and every search follows them. A search only sends you there when a step has no AI that works.
+- **One AI by default**: pick a provider, a model and an effort, and it does all the work. When it hits its limit, the next AI in `switchBetween` (`config.json`) takes over. Set `whenLimitHit` to `stop` to turn that off.
+- **Use a different AI for each step** (a checkbox in Settings): quick look, full scoring, web lookups, company research and writing each get a provider, a model, an effort and a backup. Unticking it keeps those choices for later. Your resume only goes to the AIs named on that page. The two scoring steps get it without your name, email, phone and profile links.
+- **Models:** Codex and OpenCode report their own models and efforts. For Claude and Gemini the list is `models` in `config.json`. An exact version such as `claude-sonnet-5-6` never changes by itself; plain `sonnet` always means the newest. **Another model...** takes any name.
 - **Gemini:** run `npm install -g @google/gemini-cli`, then `gemini` once to sign in.
-- **OpenCode:** it uses your OpenCode default model unless you put a name in `ai` > `opencode` (see `opencode models`). Effort only works together with a model name. Free models may keep what you send, and that includes your resume.
-- **Model and effort:** each AI has a `light` and a `strong` setting under `ai` in `config.json`. `work` says which kind of work uses which one. `jobpilot --models` shows the current choice.
-- **Model and effort for one run:** `jobpilot --light=haiku:high --strong=sonnet:medium`. Efforts are low, medium, high, xhigh and max; not every model has all of them.
-- When an AI hits its limit, the run moves on only to those listed in `switchBetween`.
+- **OpenCode:** every provider you connected in OpenCode shows up. Free models may keep what you send, and that includes your resume.
+- **A model on your own computer** (LM Studio or Ollama through OpenCode): the run sends it one short message first and waits while it loads, then sends one request at a time. When that computer is off, the backup is used.
+- **First settings:** `engine` and its `strong` model under `ai` in `config.json`. `steps` there fills in the per-step choices. What you pick on the Settings page comes first. `jobpilot --models` shows what is used.
+- **From the command line:** `jobpilot --claude`, or with a model `jobpilot --claude --strong=sonnet:medium`. Adding `--light=haiku:high` uses that model for the small steps and turns the per-step choices on. Starting a run saves that as your settings.
 - **Token use** on the dashboard shows which step and model used how many tokens, for today, 7 or 30 days. The API price is only for comparing steps (Claude only): a subscription is not charged for it.
 
 ## What it applies to
 
-- `minScore`: jobs from 70 up, until you change it on the start screen. `minScoreBySource`: government jobs from 20 up.
+- `minScore`: jobs from 70 up, until you change it in Settings. `minScoreBySource`: government jobs from 20 up.
 - `maxRankPerRun`: at most 100 new jobs get a quick look per run, and `maxFullScore`: the 40 most promising are read in full.
 - `web-search` (the AI's own job search) is off because it uses many tokens and finds little. Add it to `sources` in `config.json` to turn it on.
 - `reapplyAfterDays`: 7 days after you applied, a job whose form is still open comes back as ready, with the same documents. This stops 30 days after the job was first found. Jobs you submitted by hand are not checked.
@@ -100,9 +103,11 @@ Lever checks that a person is sending. The tool fills the form in and leaves Sub
 
 The list shows one day, today when you open it. Pick another date, press **All days**, or use **Still open from other days** below the list. Search looks through every day. **Send all complete** covers only the day you are looking at.
 
+- **Your own links:** paste one or many into **Paste job links** at the top of the dashboard, separated by commas, spaces or new lines. They are always read in full on the next **Find new jobs** run.
+
 ## Voluntary questions
 
-Gender, ethnicity, veteran, disability and similar questions are answered by the program, never by the AI. Optional ones get "prefer not to answer". Mandatory ones get your own answer from the `- Voluntary, ...` lines in `my-answers.md`, for example `- Voluntary, veteran (only if required): No`. If no choice clearly matches, the question waits for you.
+Gender, ethnicity, veteran, disability and similar questions are answered by the program, never by the AI. Your own answer from the `- Voluntary, ...` lines in `my-answers.md` is used whether or not the question is required, for example `- Voluntary, veteran: No`. Age (`- Voluntary, age: 40`) also picks the right range. Add "(only if required)" after the name to hold one back. Without a saved answer, optional questions stay empty and required ones get "prefer not to answer". If no choice clearly matches, the question waits for you.
 
 ## Your documents
 

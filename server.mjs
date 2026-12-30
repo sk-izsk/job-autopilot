@@ -7,8 +7,8 @@ import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
-import { apply, fileKind, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
-import { config, currentEngine, DATA, engines, installed, readIf, RUNS, saveChoices, db, getJob, log, path, ROOT, run, update, usage } from './lib.mjs';
+import { apply, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
+import { aiChoice, aiFor, allSteps, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, getJob, log, path, ROOT, run, update, usage } from './lib.mjs';
 import { recent, searched } from './collect.mjs';
 import { allowed, answerPage, jobFiles, LAST, prepare, usOnly } from './prepare.mjs';
 import { localDay, OUTCOMES, rememberAnswers, SHEET, swapEmail, takeSlot, writeSheet } from './records.mjs';
@@ -28,31 +28,47 @@ async function openSheet() {
   await run('open', ['-t', SHEET]);
 }
 
-// Codex keeps a list of the versions your account can use.
-function modelsFor(name) {
-  try { if (name === 'codex') { const l = JSON.parse(readFileSync(join(homedir(), '.codex/models_cache.json'), 'utf8')).models.filter(m => m.visibility === 'list').map(m => m.slug); if (l.length) return l; } } catch { /* use config.json */ }
-  return config.models?.[name] || [];
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Codex and OpenCode know which versions and efforts your account has. Claude and Gemini have no such list, so theirs is in config.json.
+async function modelsFor(name) {
+  if (name === 'opencode') return (await openCodeModels()).map(({ local, ...m }) => ({ ...m, local: !!local }));
+  try { if (name === 'codex') { const l = JSON.parse(readFileSync(join(homedir(), '.codex/models_cache.json'), 'utf8')).models.filter(m => m.visibility === 'list').map(m => ({ id: m.slug, efforts: (m.supported_reasoning_levels || []).map(x => x.effort) })); if (l.length) return l; } } catch { /* use config.json */ }
+  return (config.models?.[name] || []).map(id => ({ id, efforts: name === 'gemini' ? LEVELS.slice(0, 3) : /haiku-4|sonnet-4-5/.test(id) ? [] : /-4-6$/.test(id) ? LEVELS.filter(x => x !== 'xhigh') : LEVELS }));
 }
-const PROFILES = ['engineering', 'support'], EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
-async function startOptions() {
+const allModels = async () => ({ engines: await Promise.all(Object.keys(engines).map(async name => { const has = await installed(name); return { name, installed: has, models: has || name !== 'opencode' ? await modelsFor(name) : [] }; })) });
+const PROFILES = ['engineering', 'support'], SEND = ['ask', 'auto', 'practice'];
+/** Everything the home page and the Settings page show. */
+function settings() {
   const count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
-  return { engine: currentEngine(), limit: config.maxJobs, profiles: config.profiles, minScore: config.minScore, ownCutoffs: config.minScoreBySource, recent: recent().length, searchedAt: searched().run, last: existsSync(join(DATA, 'running')) ? '' : readIf(LAST), usRemote: config.usRemote !== false, practice: !!process.env.AUTOPILOT_PRACTICE, efforts: EFFORTS,
-    switchTo: config.whenLimitHit === 'switch' ? config.switchBetween : [], waiting: Object.fromEntries(PROFILES.map(p => [p, { fresh: count(fresh, p) }])),
-    scored: db.prepare(`SELECT profile, score, source, location FROM jobs WHERE status='ranked' AND score IS NOT NULL`).all().map(j => ({ profile: j.profile, score: j.score, own: config.minScoreBySource[j.source] ?? null, us: usOnly(j.location) })),
-    engines: await Promise.all(Object.keys(engines).map(async name => ({ name, installed: await installed(name), models: modelsFor(name), ...config.ai[name] }))) };
+  return { limit: config.maxJobs, profiles: config.profiles, minScore: config.minScore, usRemote: config.usRemote !== false, send: process.env.AUTOPILOT_PRACTICE ? 'practice' : config.send, ...aiChoice(), easyBackup: aiChoice().advanced ? null : aiFor('writing').backup, stepNames: STEP_NAMES,
+    ownCutoffs: config.minScoreBySource, recent: recent().length, last: existsSync(join(DATA, 'running')) ? '' : readIf(LAST), waiting: Object.fromEntries(PROFILES.map(p => [p, { fresh: count(fresh, p) }])),
+    scored: db.prepare(`SELECT profile, score, source, location FROM jobs WHERE status='ranked' AND score IS NOT NULL`).all().map(j => ({ profile: j.profile, score: j.score, own: config.minScoreBySource[j.source] ?? null, us: usOnly(j.location) })) };
 }
-function checkChoices(b) {
-  const level = x => {
-    if (!/^(?!-)[\w.\/:@-]{0,80}$/.test(x?.model ?? '-') || !EFFORTS.includes(x.effort)) throw new Error('That model or effort is not valid');
-    return { model: x.model, effort: x.effort };
+/** Pasted links, separated by commas, semicolons, spaces or new lines. A comma inside a link stays part of it. */
+export function splitLinks(text) {
+  const links = new Set(), bad = [];
+  for (const t of String(text ?? '').split(/\s+|[,;]+(?=\s|https?:\/\/|$)/i).filter(Boolean)) {
+    if (/^https?:\/\//i.test(t) && URL.canParse(t)) links.add(new URL(t).href); else bad.push(t);
+  }
+  return { links: [...links], bad };
+}
+/** Checks what the Settings page sent. It may send only the part that changed. */
+export function checkSettings(b) {
+  const out = {}, has = k => b[k] !== undefined;
+  const ai = x => {
+    if (!Object.hasOwn(engines, x?.engine ?? '')) throw new Error('Choose an AI');
+    if (typeof x.model !== 'string' || !/^(?!-)[\w.\/:@~+-]{0,120}$/.test(x.model) || typeof x.effort !== 'string' || !/^[a-z]{0,12}$/.test(x.effort)) throw new Error('That model or effort is not valid');
+    return { engine: x.engine, model: x.model, effort: x.effort };
   };
-  if (!Object.hasOwn(engines, b.engine)) throw new Error('Choose an AI');
-  const profiles = PROFILES.filter(p => b.profiles?.includes(p));
-  if (!profiles.length) throw new Error('Choose at least one kind of job');
-  if (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 200) throw new Error('Choose between 1 and 200 applications');
-  if (!Number.isInteger(b.minScore) || b.minScore < 0 || b.minScore > 100) throw new Error('The lowest score is a number from 0 to 100');
-  if (!RUNS.includes(b.run)) throw new Error('Choose what to do');
-  return { engine: b.engine, ai: { [b.engine]: { light: level(b.light), strong: level(b.strong) } }, profiles, limit: b.limit, run: b.run, again: b.again === true, minScore: b.minScore, usRemote: b.usRemote !== false };
+  if (has('steps')) { out.steps = {}; for (const [t, x] of Object.entries(b.steps)) { if (!TASKS.includes(t)) throw new Error('Unknown step'); out.steps[t] = { ...ai(x), backup: x.backup ? ai(x.backup) : null }; } out.steps = { ...allSteps(), ...out.steps }; }
+  if (has('simple')) out.simple = ai(b.simple);
+  if (has('advanced')) out.advanced = b.advanced === true;
+  if (has('profiles')) { out.profiles = PROFILES.filter(p => b.profiles?.includes(p)); if (!out.profiles.length) throw new Error('Choose at least one kind of job'); }
+  if (has('limit')) { if (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 200) throw new Error('Choose between 1 and 200 applications'); out.limit = b.limit; }
+  if (has('minScore')) { if (!Number.isInteger(b.minScore) || b.minScore < 0 || b.minScore > 100) throw new Error('The lowest score is a number from 0 to 100'); out.minScore = b.minScore; }
+  if (has('send')) { if (!SEND.includes(b.send)) throw new Error('Choose how to send'); out.send = b.send; }
+  if (has('usRemote')) out.usRemote = b.usRemote === true;
+  return out;
 }
 
 const AGREES = /arbitrat|\bagree|certif|acknowledg|consent/i;
@@ -88,7 +104,7 @@ function markApplied(j, how) {
 }
 
 const agreements = (form, answers) => (form?.fields || []).filter(f => AGREES.test(f.label) && answers?.[f.key]?.value);
-// Automatic sending, chosen on the start screen for one run at a time. It never accepts an agreement and never sends twice to one company in a week.
+// Automatic sending, chosen on the Settings page. It starts with a run and ends with it. It never accepts an agreement and never sends twice to one company in a week.
 let auto = null;
 export function autoSend() {
   if (!auto || process.env.AUTOPILOT_PRACTICE) return;
@@ -140,7 +156,7 @@ const actions = {
     for (const k in clean) prep.answers[k] = { value: clean[k], why: '' };
     update(j.id, { status: 'approved', message: 'Waiting for its turn', prep: JSON.stringify(prep) });
     const mine = jobFiles(j), cover = mine['cover_letter.pdf'];
-    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
+    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) ? { cover } : {}) };
     queue(j.id, async tell => {
       let doubt = false;
       const onState = (status, message) => { if (batch && status === 'your_turn' && !doubt && message.startsWith('I pressed submit')) { doubt = true; batch.bad++; } tell(status, message); };
@@ -200,7 +216,7 @@ const actions = {
     if (j.status !== 'unconfirmed' || !form?.fields) throw new Error('Cannot open this one again');
     if (process.env.AUTOPILOT_PRACTICE) throw new Error('Practice run: not opened, because you could send it by accident');
     const values = Object.fromEntries(form.fields.map(f => [f.key, typeof answers?.[f.key] === 'string' ? answers[f.key] : prep.answers?.[f.key]?.value || '']));
-    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
+    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) ? { cover } : {}) };
     update(j.id, { status: 'approved', message: 'Opening the form' });
     queue(j.id, async onState => {
       update(j.id, { status: 'submitting', message: 'Filling in the form. I will not press submit' });
@@ -234,7 +250,10 @@ const actions = {
 };
 
 let starting = false;
+// Every part that sends checks this switch.
+const practice = () => { if (config.send === 'practice') process.env.AUTOPILOT_PRACTICE = '1'; else delete process.env.AUTOPILOT_PRACTICE; };
 export function serve(onFinish, onStart) {
+  if (!process.env.AUTOPILOT_PRACTICE) practice(); // jobpilot --practice wins until you change it on the Settings page
   const server = createServer(async (req, res) => {
     const send = (code, body, type = 'application/json', more = {}) => { res.writeHead(code, { ...more, 'content-type': type, 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
     try {
@@ -247,21 +266,22 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.method === 'GET' && doc && existsSync(jobFiles(doc)[file[2]])) { const f = jobFiles(doc)[file[2]]; return send(200, readFileSync(f), FILES[file[2]], { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(f))}` }); }
       if (req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
-        engine: currentEngine(), practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), progress: progressNow(),
+        practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), progress: progressNow(),
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked','dismissed') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
-      if (req.method === 'GET' && url.pathname === '/api/options') return send(200, await startOptions());
+      if (req.method === 'GET' && url.pathname === '/api/settings') return send(200, settings());
+      if (req.method === 'GET' && url.pathname === '/api/models') return send(200, await allModels());
       if (req.method === 'GET' && url.pathname === '/api/usage') return send(200, usage([1, 7, 30].find(n => n === Number(url.searchParams.get('days'))) || 1));
       if (req.method !== 'POST') return send(404, { error: 'not found' });
       let raw = '';
       for await (const c of req) { raw += c; if (raw.length > 500_000) return send(413, { error: 'Too long' }); }
       const body = JSON.parse(raw || '{}');
       if (url.pathname === '/api/link') {
-        const link = new URL(body.url);
-        if (!/^https?:$/.test(link.protocol)) throw new Error('That is not a web link');
+        const { links, bad } = splitLinks(body.urls);
+        if (!links.length) throw new Error('Paste at least one full link, starting with https://');
         mkdirSync(join(ROOT, 'inbox'), { recursive: true });
-        appendFileSync(join(ROOT, 'inbox/links.txt'), `${link.href}\n`);
-        return send(200, { ok: true });
+        appendFileSync(join(ROOT, 'inbox/links.txt'), links.map(l => `${l}\n`).join(''));
+        return send(200, { added: links.length, bad });
       }
       if (url.pathname === '/api/send-all') {
         const batch = { bad: 0 }, failed = []; let sending = 0;
@@ -276,16 +296,21 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       }
       if (url.pathname === '/api/start') {
         if (starting || existsSync(join(DATA, 'running'))) return send(409, { error: 'A run is already going' });
-        const choices = checkChoices(body);
-        starting = true;
+        if (!RUNS.includes(body.run)) throw new Error('Choose what to do');
+        starting = true; let notes;
         try {
-          saveChoices(choices);
-          if (body.practice) process.env.AUTOPILOT_PRACTICE = '1'; else delete process.env.AUTOPILOT_PRACTICE;
+          // The steps n8n starts read these from the file.
+          saveChoices({ ...aiChoice(), limit: config.maxJobs, run: body.run, again: body.again === true });
           auto = null;
-          await onStart();
-          if (body.auto === true && !body.practice) auto = { bad: 0, skip: new Set() };
+          notes = await onStart();
+          if (config.send === 'auto' && !process.env.AUTOPILOT_PRACTICE) auto = { bad: 0, skip: new Set() };
         } finally { starting = false; }
-        return send(200, { ok: true });
+        return send(200, { ok: true, notes: notes || [] });
+      }
+      if (url.pathname === '/api/settings') {
+        saveChoices(checkSettings(body));
+        if (body.send !== undefined) { practice(); if (config.send !== 'auto') auto = null; }
+        return send(200, settings());
       }
       if (url.pathname === '/api/use-apify') { saveChoices({ apify: body.on === true }); return send(200, { on: body.on === true }); }
       if (url.pathname === '/api/apify-token') {

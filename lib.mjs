@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -123,46 +124,62 @@ async function asJson(name, schema, prompt, call) {
 const inTemp = async fn => { const dir = mkdtempSync(join(tmpdir(), 'autopilot-')); try { return await fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); } };
 const limited = e => LIMIT.test(e.message) && !(e instanceof LimitError) ? new LimitError(e.message) : e;
 
-// What you picked on the start screen. The steps n8n runs follow it exactly; for the start screen itself, options typed after `jobpilot` come first.
-const CHOICES = join(DATA, 'choices.json'), EFFORT = /:(minimal|low|medium|high|xhigh|max)$/;
+// What you picked on the Settings page. The steps n8n runs follow it exactly; for the dashboard itself, options typed after `jobpilot` come first.
+const CHOICES = join(DATA, 'choices.json'), EFFORT = /:(none|minimal|low|medium|high|xhigh|max|ultra)$/;
 const picked = existsSync(CHOICES) ? JSON.parse(readFileSync(CHOICES, 'utf8')) : {}, isStep = !!process.env.AUTOPILOT_STEP;
-let engine = (!isStep && process.env.AUTOPILOT_ENGINE) || picked.engine || process.env.AUTOPILOT_ENGINE || config.engine;
-const spent = new Set();
+export const TASKS = Object.keys(config.work);
+/** One AI for every step, with the first other AI in `switchBetween` as the backup. */
+function oneAI(name) {
+  const other = config.whenLimitHit === 'switch' && config.switchBetween.find(x => x !== name);
+  return Object.fromEntries(TASKS.map(t => { const of = n => ({ engine: n, ...config.ai[n]?.[config.work[t]] }); return [t, { ...of(name), backup: other ? of(other) : null }]; }));
+}
+let steps = {};
+// Easy mode, the default: one AI for all the work. `advanced` turns on `steps`, where each step has its own.
+let simple = null, advanced = false;
+const easy = name => ({ engine: name, model: '', effort: '', ...config.ai[name]?.strong });
+const spent = new Map(), failed = new Map();
 /** full: search, score and write. write: only write the best waiting jobs. older: score jobs found before, then write. */
 export const RUNS = ['full', 'write', 'older'];
-config.run = 'full';
+config.run = 'full'; config.send = 'ask';
 export function useChoices(c) {
-  if (c.engine) engine = c.engine;
-  for (const [name, levels] of Object.entries(c.ai || {})) config.ai[name] = { ...config.ai[name], ...levels };
+  if (c.steps) steps = { ...steps, ...c.steps };
+  if (c.simple) simple = c.simple;
+  if (c.advanced !== undefined) advanced = c.advanced;
   if (c.profiles) config.profiles = c.profiles;
   if (c.limit) config.maxJobs = c.limit;
   if (RUNS.includes(c.run)) config.run = c.run;
+  if (c.send) config.send = c.send;
   if (c.again !== undefined) config.searchAgain = c.again;
   if (Number.isInteger(c.minScore)) config.minScore = c.minScore;
   if (c.apify !== undefined) config.useApify = c.apify;
   if (Number.isInteger(c.apifyToken) && c.apifyToken >= 1 && c.apifyToken <= 3) config.apifyToken = c.apifyToken;
   if (c.usRemote !== undefined) config.usRemote = c.usRemote;
-  spent.clear();
+  spent.clear(); failed.clear();
 }
 export function saveChoices(c) {
-  const all = { ...picked, ...c, ai: { ...picked.ai, ...c.ai } };
+  const { engine, ai, ...all } = { ...picked, ...c }; // engine and ai: how choices were saved before each step had its own
   writeFileSync(`${CHOICES}.new`, JSON.stringify(all, null, 1)); renameSync(`${CHOICES}.new`, CHOICES);
   Object.assign(picked, all); useChoices(all);
 }
 {
-  const { AUTOPILOT_LIMIT: limit, AUTOPILOT_NO_SEARCH: off, AUTOPILOT_LIGHT: light, AUTOPILOT_STRONG: strong } = process.env;
-  const level = s => ({ model: s.replace(EFFORT, ''), effort: EFFORT.exec(s)?.[1] || '' });
-  const typed = { limit: Number(limit) || undefined, run: off ? 'write' : undefined, ai: { [engine]: { ...(light && { light: level(light) }), ...(strong && { strong: level(strong) }) } } };
-  if (isStep && picked.engine) useChoices(picked); else { useChoices({ ...picked, engine, run: undefined, again: false }); useChoices(typed); }
+  const { AUTOPILOT_ENGINE: name, AUTOPILOT_LIMIT: limit, AUTOPILOT_NO_SEARCH: off, AUTOPILOT_LIGHT: light, AUTOPILOT_STRONG: strong } = process.env;
+  const level = s => ({ model: s.replace(EFFORT, ''), effort: EFFORT.exec(s)?.[1] || '' }), typed = name || light || strong, one = name || config.engine;
+  if (light) config.ai[one] = { ...config.ai[one], light: level(light) };
+  if (strong) config.ai[one] = { ...config.ai[one], strong: level(strong) };
+  steps = { ...oneAI(config.engine), ...config.steps }; simple = easy(config.engine);
+  if (isStep && picked.simple) useChoices(picked);
+  else { useChoices({ ...picked, run: undefined, again: false }); if (light) { steps = oneAI(one); advanced = true; } else if (typed) { simple = easy(one); advanced = false; } useChoices({ limit: Number(limit) || undefined, run: off ? 'write' : undefined }); }
 }
-/** Model and effort for one kind of work: "ai" and "work" in config.json, changed by the start screen or --light= / --strong=. */
-export function aiFor(name, task) {
-  const level = config.work[task];
-  const ai = config.ai[name]?.[level];
-  if (!ai) throw new Error(`config.json has no "${level}" model for ${name} (work: ${task})`);
-  return ai;
+/** The AI, model, effort and backup for one kind of work, set on the Settings page. */
+export function aiFor(task) {
+  if (!steps[task]) throw new Error(`config.json has no "${task}" under "work"`);
+  if (advanced) return steps[task];
+  const other = config.whenLimitHit === 'switch' && config.switchBetween.find(x => x !== simple.engine);
+  return { ...simple, backup: other ? easy(other) : null };
 }
-export const currentEngine = () => engine;
+export const allSteps = () => steps;
+/** The whole AI choice, as it is saved. */
+export const aiChoice = () => ({ simple, advanced, steps });
 
 export const engines = {
   async claude({ prompt, fixed, schema, web, model, effort, onUse }) {
@@ -221,6 +238,8 @@ export const engines = {
     }));
   },
   async opencode({ prompt, schema, web, model, effort, onUse, timeout = 900_000 }) {
+    // OpenCode refuses an effort the model does not have, as most models on your own computer.
+    if (effort && (await openCodeModels()).find(m => m.id === model)?.efforts.includes(effort) === false) effort = '';
     return inTemp(dir => asJson('opencode', schema, prompt, async full => {
       const rule = (action, effect) => ({ action, resource: '*', effect });
       const permissions = [rule('*', 'deny'), ...(web ? [rule('webfetch', 'allow'), rule('websearch', 'allow')] : [])];
@@ -232,32 +251,110 @@ export const engines = {
       if (steps.length) onUse?.({ model, input: sum(t => t.input + (t.cache?.write || 0)), cached: sum(t => t.cache?.read), output: sum(t => t.output + (t.reasoning || 0)) });
       const text = events.filter(e => e.type === 'text').map(e => e.part.text).join('');
       const problem = events.findLast(e => e.error)?.error;
-      if (!text) throw limited(new Error(`opencode: ${problem?.message || 'no answer'}. Check the model in config.json ("ai" > "opencode").`));
+      if (!text) throw limited(new Error(`opencode: ${problem?.message || 'no answer'}. Check this model on the Settings page.`));
       return text;
     }));
   },
 };
 export const installed = name => run('/usr/bin/which', [name]).then(() => true, () => false);
 
+// ---------- which models there are ----------
+const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)|\.local$/;
+const LISTED = join(DATA, 'opencode-models.json');
+let openCodeList;
+/** Every model OpenCode can use, with its own efforts. Its address is kept only for a model on your own computers. */
+export function openCodeModels() {
+  return openCodeList ??= (async () => {
+    for (let i = 0; i < 4; i++) { // the list is empty for a moment when OpenCode has just started
+      try {
+        const { data } = JSON.parse(await run('opencode', ['api', 'get', '/api/model'], { cwd: homedir(), env: NO_KEYS, timeout: 30_000 }));
+        const all = data.filter(m => m.enabled !== false).map(m => {
+          const at = URL.canParse(m.settings?.baseURL || '') ? new URL(m.settings.baseURL) : null, local = !!at && PRIVATE.test(at.hostname);
+          return { id: `${m.providerID}/${m.id}`, name: m.name || m.id, provider: m.providerID, efforts: (m.variants || []).map(v => v.id), context: m.limit?.context || null, free: !local && m.cost?.length > 0 && m.cost.every(c => !c.input && !c.output), ...(local && { local: { host: at.hostname, port: Number(at.port) || (at.protocol === 'https:' ? 443 : 80) } }) };
+        });
+        if (all.length) { writeFileSync(`${LISTED}.${process.pid}`, JSON.stringify(all)); renameSync(`${LISTED}.${process.pid}`, LISTED); return all; }
+      } catch (e) { if (e.code === 'ENOENT') break; }
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    openCodeList = undefined;
+    return existsSync(LISTED) ? JSON.parse(readFileSync(LISTED, 'utf8')) : [];
+  })();
+}
+
+// ---------- a model on your own computer ----------
+const reachable = ({ host, port }) => new Promise(ok => { const s = connect({ host, port, timeout: 5000 }); const end = v => { s.destroy(); ok(v); }; s.on('connect', () => end(true)); s.on('timeout', () => end(false)); s.on('error', () => end(false)); });
+const localOf = async ai => ai.engine === 'opencode' && ai.model ? (await openCodeModels()).find(m => m.id === ai.model)?.local : undefined;
+// Shown next to the progress bar while it loads, then the earlier text comes back.
+function say(text) {
+  const f = join(DATA, 'progress.json');
+  try { const p = JSON.parse(readFileSync(f, 'utf8')), put = t => { writeFileSync(`${f}.new`, JSON.stringify({ ...JSON.parse(readFileSync(f, 'utf8')), text: t })); renameSync(`${f}.new`, f); }; put(text); return () => { try { if (JSON.parse(readFileSync(f, 'utf8')).text === text) put(p.text); } catch { /* only a label */ } }; } catch { return () => {}; }
+}
+const loaded = new Map();
+/** The first message makes LM Studio or Ollama load the model, which can take minutes. The run waits for that once. */
+function load(ai) {
+  if (!loaded.has(ai.model)) loaded.set(ai.model, (async () => {
+    const name = ai.model.split('/').slice(1).join('/'), done = say(`Loading ${name} on your computer`);
+    log(`Loading ${name} on your computer...`);
+    try { await engines.opencode({ prompt: 'Put "yes" in ok.', schema: obj({ ok: str }), model: ai.model, effort: '' }); log(`  ${name} is ready`); }
+    catch (e) { loaded.delete(ai.model); throw e; } finally { done(); }
+  })());
+  return loaded.get(ai.model);
+}
+let localLine = Promise.resolve(); // your own computer answers one request at a time
+const inLine = fn => { const mine = localLine.then(fn); localLine = mine.catch(() => {}); return mine; };
+
+/** Why this AI cannot work right now, or '' when it looks fine. */
+export async function whyNot(ai) {
+  if (!Object.hasOwn(engines, ai.engine)) return `unknown AI "${ai.engine}".`;
+  if (!await installed(ai.engine)) return `${ai.engine} is not installed on this Mac.`;
+  const at = await localOf(ai);
+  return at && !await reachable(at) ? `the computer with ${ai.model.split('/').slice(1).join('/')} does not answer (${at.host}). Is it on, with its model server running?` : '';
+}
+/** Before a run: what will use its backup. Throws only when a step has nothing left that works. */
+export async function checkSteps(tasks = TASKS) {
+  const seen = new Map(), why = ai => { const k = `${ai.engine} ${ai.model}`; if (!seen.has(k)) seen.set(k, whyNot(ai)); return seen.get(k); }, notes = new Set();
+  for (const t of tasks) {
+    const ai = aiFor(t), bad = await why(ai);
+    if (!bad) continue;
+    if (!ai.backup || await why(ai.backup)) throw new Error(`${STEP_NAMES[t] || t}: ${bad} ${ai.backup ? 'Its backup does not work either.' : 'It has no backup.'}`);
+    notes.add(`Using the backup, because ${bad}`);
+  }
+  return [...notes];
+}
+export const STEP_NAMES = { firstLook: 'Quick look', ranking: 'Full scoring', webSearch: 'Web lookups', companyResearch: 'Company research', writing: 'Writing' };
+
+// OpenCode reaches many providers, so there each model counts by itself.
+const idOf = ai => ai.engine === 'opencode' ? `opencode ${ai.model}` : ai.engine;
+/** Asks the AI you chose for this step. Only its own backup may step in, so your resume never goes to an AI you didn't choose. */
 export async function ask(req) {
-  if (!Object.hasOwn(engines, engine)) throw new Error(`Unknown engine "${engine}". Use ${Object.keys(engines).join(', ')}.`);
-  for (;;) {
-    const used = engine, ai = aiFor(used, req.task), uses = [];
+  const step = aiFor(req.task), tries = [step, step.backup].filter(Boolean);
+  let error;
+  for (const [i, ai] of tries.entries()) {
+    const id = idOf(ai), uses = []; let called = false;
+    if (spent.has(id)) { error ??= new LimitError(spent.get(id)); continue; }
+    if (!Object.hasOwn(engines, ai.engine)) throw new Error(`Unknown AI "${ai.engine}". Use ${Object.keys(engines).join(', ')}.`);
     // The others reuse the start of a prompt by themselves.
-    const text = used === 'claude' || !req.fixed ? req : { ...req, prompt: `${req.fixed}\n\n${req.prompt}` };
-    try { return await engines[used]({ ...text, ...ai, onUse: u => uses.push(u) }); }
-    catch (e) {
-      if (!(e instanceof LimitError)) throw e;
-      spent.add(used);
-      // Only moves to an AI you listed, so your resume never goes to one you didn't choose.
-      const next = config.whenLimitHit === 'switch' && config.switchBetween.find(x => !spent.has(x));
-      if (!next) throw e;
-      if (engine === used) { log(`${used} hit its limit, switching to ${next}`); engine = next; }
+    const text = ai.engine === 'claude' || !req.fixed ? req : { ...req, prompt: `${req.fixed}\n\n${req.prompt}` };
+    const call = () => { called = true; return engines[ai.engine]({ ...text, model: ai.model, effort: ai.effort, onUse: u => uses.push(u) }); };
+    try {
+      const at = await localOf(ai);
+      if (at && !await reachable(at)) throw new LimitError(`the computer with ${ai.model} does not answer`);
+      const answer = await (at ? inLine(async () => { await load(ai); return call(); }) : call());
+      failed.delete(id);
+      return answer;
+    } catch (e) {
+      // Out of reach for the rest of this step: a used-up limit, a program that is not there, or two failures in a row.
+      const times = (failed.get(id) || 0) + 1; failed.set(id, times);
+      const out = e instanceof LimitError || e.code === 'ENOENT' || (tries.length > 1 && times >= 2), next = tries.slice(i + 1).find(x => !spent.has(idOf(x)));
+      if (out && !spent.has(id)) { spent.set(id, e.message); if (next) log(`${ai.engine} ${ai.model || ''} cannot be used now (${e.message.slice(0, 160)}). Using ${next.engine} ${next.model || ''} instead.`); }
+      // When only this one request failed on both, the first reason is the useful one.
+      if (!error || (error instanceof LimitError && !(e instanceof LimitError))) error = e;
     } finally {
       // A call that never reported its tokens (cut off, or refused) is still listed, without numbers.
-      try { for (const u of uses.length ? uses : [{}]) db.prepare('INSERT INTO usage(step,engine,model,input,cached,output,cost) VALUES(?,?,?,?,?,?,?)').run(req.step || req.task, used, u.model || ai.model || 'default', u.input ?? null, u.cached ?? null, u.output ?? null, u.cost ?? null); } catch (e) { log('  could not save token use:', e.message); }
+      if (called) try { for (const u of uses.length ? uses : [{}]) db.prepare('INSERT INTO usage(step,engine,model,input,cached,output,cost) VALUES(?,?,?,?,?,?,?)').run(req.step || req.task, ai.engine, u.model || ai.model || 'default', u.input ?? null, u.cached ?? null, u.output ?? null, u.cost ?? null); } catch (e) { log('  could not save token use:', e.message); }
     }
   }
+  throw error;
 }
 
 // Strict object schema: every field required, no extras (Codex insists on this, Claude accepts it).

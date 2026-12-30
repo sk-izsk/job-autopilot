@@ -6,14 +6,15 @@ import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 if (args.includes('--help') || args.some(a => !/^--(claude|codex|gemini|opencode|practice|review|setup|models|now|no-search|limit=[1-9]\d*|(light|strong)=[\w.\/:@-]+)$/.test(a))) {
-  console.log(`jobpilot              open the dashboard: pick your options there and press Start
+  console.log(`jobpilot              open the dashboard and press Find new jobs
 jobpilot --now        start right away with the options you used last time
 jobpilot --setup      only open n8n, to add your email login
 jobpilot --models     show which model does which work
 
-These fill in the start screen for you:
---claude, --codex, --gemini, --opencode   which AI
---strong=sonnet:medium --light=haiku:high   model and effort
+These replace your saved settings:
+--claude, --codex, --gemini, --opencode   one AI for all the work
+--strong=sonnet:medium                    its model and effort
+--light=haiku:high                        another model for the small steps
 --limit=5             how many applications
 --no-search           only write: no search and no scoring
 --practice            fill forms but never submit or email`);
@@ -26,23 +27,16 @@ if (args.includes('--practice')) process.env.AUTOPILOT_PRACTICE = '1';
 if (args.includes('--no-search')) process.env.AUTOPILOT_NO_SEARCH = '1';
 const limit = args.find(a => a.startsWith('--limit='));
 if (limit) process.env.AUTOPILOT_LIMIT = limit.slice(8);
-const { aiFor, config, currentEngine, DATA, engines, obj, str, installed: hasProgram, log, path, ROOT, run, saveChoices } = await import('./lib.mjs');
+const { aiFor, aiChoice, checkSteps, config, DATA, log, path, ROOT, run, saveChoices, STEP_NAMES, TASKS } = await import('./lib.mjs');
 const { PORT, serve } = await import('./server.mjs');
 
 if (args.includes('--models')) {
-  for (const task in config.work) { const { model, effort } = aiFor(currentEngine(), task); console.log(`${task.padEnd(16)} ${config.work[task].padEnd(7)} ${currentEngine()} ${model || 'default model'}${effort ? `, ${effort} effort` : ''}`); }
-  console.log('Change it in config.json: "ai" sets the models, "work" sets which one does what.');
+  const say = a => `${a.engine} ${a.model || 'default model'}${a.effort ? `, ${a.effort} effort` : ''}`;
+  for (const t of TASKS) { const a = aiFor(t); console.log(`${STEP_NAMES[t].padEnd(17)} ${say(a)}${a.backup ? `   (backup: ${say(a.backup)})` : ''}`); }
+  console.log('Change it on the Settings page of the dashboard.');
   process.exit(0);
 }
 for (const p of ['crawler', 'careerOps', 'zskJd']) if (!existsSync(path(p))) { console.error(`Can't find ${path(p)}. Fix "paths" in config.json.`); process.exit(1); }
-async function checkEngine() {
-  const name = currentEngine();
-  if (!await hasProgram(name)) throw new Error(`${name} is not installed or not on your PATH. See "Change the AI" in README.md.`);
-  if (!['gemini', 'opencode'].includes(name)) return;
-  log(`Checking that ${name} answers...`);
-  try { await engines[name]({ ...aiFor(name, 'writing'), prompt: 'Put "yes" in ok.', schema: obj({ ok: str }), timeout: 180_000 }); }
-  catch (e) { throw new Error(`${name} did not answer. Is it signed in, and is its model running? ${e.message.slice(0, 300)}`); }
-}
 const N8N = 'http://127.0.0.1:5678';
 if (await fetch(`${N8N}/healthz`).then(() => true, () => false)) { console.error('Something is already running on port 5678 (n8n?). Close it first.'); process.exit(1); }
 
@@ -97,7 +91,8 @@ if (args.includes('--setup')) {
   if (!process.env.AUTOPILOT_NO_OPEN) await run('open', [N8N]);
 } else {
   const start = async () => {
-    await checkEngine();
+    const notes = await checkSteps(config.run === 'write' ? TASKS.filter(t => !['firstLook', 'ranking'].includes(t)) : TASKS);
+    for (const n of notes) log(n);
     writeFileSync(running, '');
     let ok = false;
     for (let i = 0; i < 15 && !ok; i++) { // the webhook registers a moment after n8n is up
@@ -105,12 +100,13 @@ if (args.includes('--setup')) {
       if (!ok) await new Promise(r => setTimeout(r, 1000));
     }
     if (!ok) { rmSync(running, { force: true }); throw new Error('The n8n workflow did not start. Open n8n and check that "Job autopilot" is published.'); }
-    log(`Started with ${currentEngine()}. Jobs appear on the page as they are ready.`);
+    log('Started. Jobs appear on the page as they are ready.');
+    return notes;
   };
   await serve(() => close(), start);
   log(`Dashboard: http://localhost:${PORT}   n8n: ${N8N}`);
   if (!process.env.AUTOPILOT_NO_OPEN) await run('open', [`http://localhost:${PORT}`]);
-  if (args.includes('--now')) { saveChoices({ engine: currentEngine(), profiles: config.profiles, limit: config.maxJobs, minScore: config.minScore, run: config.run, again: false }); await start().catch(e => console.error(e.message)); }
-  else log('Pick your options on the page and press Start.');
+  if (args.includes('--now')) { saveChoices({ ...aiChoice(), limit: config.maxJobs, run: config.run, again: false }); await start().catch(e => console.error(e.message)); }
+  else log('Press Find new jobs on the page. Your options are under Settings.');
   log('Press "Finish and close" on the page, or Ctrl+C here, to stop everything.');
 }

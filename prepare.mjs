@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path';
 import { ask, config, DATA, db, getJob, LimitError, list, log, obj, path, pool, readIf, ROOT, run, str, strOrNull, update, progress } from './lib.mjs';
 import { findDirect } from './find.mjs';
-import { fileKind, isAccountSite, isManualSite, readForm, asksCaptcha } from './form.mjs';
+import { fileKind, hasPages, isAccountSite, isManualSite, readForm, asksCaptcha } from './form.mjs';
 import { answersFor, leaked, recallAnswers, voluntary } from './records.mjs';
 
 const MODES = {
@@ -122,6 +122,7 @@ export async function prepare(id) {
   const master = readIf(join(path('crawler'), mode.master));
   if (!master) throw new Error(`Resume not found: ${mode.master}`);
   const files = (form.fields || []).filter(f => f.type === 'file').map(fileKind);
+  if (hasPages(form.url)) files.push('cover'); // a later page may ask for it
   const questions = (form.fields || []).filter(f => f.type !== 'file');
   const emails = [...new Set(job.description.match(EMAILS) || [])];
   const mine = readIf(join(ROOT, 'my-answers.md'));
