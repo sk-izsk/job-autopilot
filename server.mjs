@@ -1,0 +1,282 @@
+// The review page. Nothing is submitted or emailed unless you press the button for that job here.
+import { writeToRecruiter } from './contacts.mjs';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { basename, join } from 'node:path';
+import { apifyBalance } from './apify.mjs';
+import { apply, fileKind, asksCaptcha, isManualSite } from './form.mjs';
+import { config, currentEngine, DATA, engines, installed, saveChoices, db, getJob, log, path, ROOT, run, update } from './lib.mjs';
+import { allowed, jobFiles, prepare, waiting } from './prepare.mjs';
+import { OUTCOMES, rememberAnswers, SHEET, swapEmail, takeSlot, writeSheet } from './records.mjs';
+
+export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
+const token = randomBytes(24).toString('hex');
+const FILES = { 'resume.pdf': 'application/pdf', 'cover_letter.pdf': 'application/pdf', 'resume.tex': 'text/plain; charset=utf-8' };
+
+function progressNow() {
+  const started = join(DATA, 'running'), f = join(DATA, 'progress.json');
+  try { const since = statSync(started).mtimeMs, p = JSON.parse(readFileSync(f, 'utf8')); return p.at >= since ? { ...p, since } : { text: 'Starting', done: 0, total: 0, pct: 0, since }; } catch { return { text: 'Starting', done: 0, total: 0, pct: 0 }; }
+}
+
+// The Mac's default app for .csv may be a chat app, so a real spreadsheet app comes first.
+async function openSheet() {
+  for (const app of ['Numbers', 'Microsoft Excel', 'LibreOffice']) if (await run('open', ['-a', app, SHEET]).then(() => true, () => false)) return;
+  await run('open', ['-t', SHEET]);
+}
+
+const PROFILES = ['engineering', 'support'], EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
+async function startOptions() {
+  const ready = waiting(), count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
+  return { engine: currentEngine(), limit: config.maxJobs, profiles: config.profiles, search: config.search !== false, usRemote: config.usRemote !== false, practice: !!process.env.AUTOPILOT_PRACTICE, efforts: EFFORTS,
+    switchTo: config.whenLimitHit === 'switch' ? config.switchBetween : [], waiting: Object.fromEntries(PROFILES.map(p => [p, { scored: count(ready, p), fresh: count(fresh, p) }])),
+    engines: await Promise.all(Object.keys(engines).map(async name => ({ name, installed: await installed(name), models: config.models?.[name] || [], ...config.ai[name] }))) };
+}
+function checkChoices(b) {
+  const level = x => {
+    if (!/^(?!-)[\w.\/:@-]{0,80}$/.test(x?.model ?? '-') || !EFFORTS.includes(x.effort)) throw new Error('That model or effort is not valid');
+    return { model: x.model, effort: x.effort };
+  };
+  if (!Object.hasOwn(engines, b.engine)) throw new Error('Choose an AI');
+  const profiles = PROFILES.filter(p => b.profiles?.includes(p));
+  if (!profiles.length) throw new Error('Choose at least one kind of job');
+  if (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 200) throw new Error('Choose between 1 and 200 applications');
+  return { engine: b.engine, ai: { [b.engine]: { light: level(b.light), strong: level(b.strong) } }, profiles, limit: b.limit, search: b.search !== false, usRemote: b.usRemote !== false };
+}
+
+const AGREES = /arbitrat|\bagree|certif|acknowledg|consent/i;
+/** Ready with nothing left for a person: a form it can fill, every required answer there, no warning. */
+function isComplete(j, form, prep) {
+  return j.status === 'ready' && !!form?.fields && !asksCaptcha(form.url) && !prep?.trap && (!j.message || j.message.startsWith('Practice run: everything filled')) && existsSync(jobFiles(j)['resume.pdf'])
+    && form.fields.every(f => !f.required || f.type === 'file' || prep.answers?.[f.key]?.value?.trim());
+}
+
+function publicJob(j) {
+  const prep = j.prep ? JSON.parse(j.prep) : null, form = j.form ? JSON.parse(j.form) : null;
+  const { answers, gap_block, gap_questions, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
+  return { id: j.id, url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
+    status: j.status, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
+    formUrl: form?.url, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
+    questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
+}
+
+function markApplied(j, how) {
+  update(j.id, { status: 'submitted', message: how, applied_at: new Date().toISOString() });
+  // The 30 days count from when you sent them.
+  for (const f of Object.keys(FILES)) { const file = jobFiles(j)[f]; if (existsSync(file)) utimesSync(file, new Date(), new Date()); }
+  writeSheet();
+  if (j.source !== 'ai-job-crawler' || !j.source_id || process.env.AUTOPILOT_DATA) return;
+  // Same row your crawler's web app writes when you mark a job applied. The first applied date is kept.
+  const d = new DatabaseSync(join(path('crawler'), 'data/jobs.db'));
+  try {
+    const now = new Date(), day = new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    d.exec('PRAGMA busy_timeout=5000');
+    d.prepare(`INSERT INTO state(id,status,updated_at,applied_at) VALUES(?,'applied',?,?)
+      ON CONFLICT(id) DO UPDATE SET status='applied', updated_at=excluded.updated_at, applied_at=COALESCE(state.applied_at, excluded.applied_at)`).run(j.source_id, now.toISOString(), day);
+  } catch (e) { log('could not mark it applied in the crawler:', e.message); } finally { d.close(); }
+}
+
+const agreements = (form, answers) => (form?.fields || []).filter(f => AGREES.test(f.label) && answers?.[f.key]?.value);
+// Automatic sending, chosen on the start screen for one run at a time. It never accepts an agreement and never sends twice to one company in a week.
+let auto = null;
+export function autoSend() {
+  if (!auto || process.env.AUTOPILOT_PRACTICE) return;
+  if (auto.bad >= 2) { auto = null; return log('Automatic sending stopped: two applications in a row were not confirmed.'); }
+  const all = db.prepare(`SELECT * FROM jobs WHERE status IN ('ready','approved','submitting','your_turn','unconfirmed','submitted')`).all();
+  if (all.some(j => ['approved', 'submitting', 'your_turn'].includes(j.status))) return;
+  const name = j => j.company.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), week = Date.now() - 7 * 864e5;
+  const recent = new Set(all.filter(j => j.status === 'unconfirmed' || (j.status === 'submitted' && Date.parse(j.applied_at) > week)).map(name));
+  for (const j of all.filter(j => j.status === 'ready' && j.score >= config.minScore && allowed(j) && !auto.skip.has(j.id) && !recent.has(name(j))).sort((a, b) => b.score - a.score)) {
+    const form = JSON.parse(j.form || 'null'), prep = JSON.parse(j.prep || 'null');
+    if (!isComplete(j, form, prep) || agreements(form, prep.answers).length) continue;
+    auto.skip.add(j.id);
+    try { return actions.approve(j, { answers: Object.fromEntries(Object.entries(prep.answers).map(([k, a]) => [k, a.value || ''])) }, auto); }
+    catch (e) { log(`  not sent automatically: ${j.company}: ${e.message}`); }
+  }
+}
+
+let line = Promise.resolve(); // one browser window at a time
+const background = (id, fn) => fn().catch(e => { log(e.message); update(id, { status: 'failed', message: e.message.slice(0, 300) }); });
+
+const looking = new Set();
+const actions = {
+  approve(j, { answers }, batch) {
+    if (j.status !== 'ready') throw new Error('This job is not ready');
+    const form = JSON.parse(j.form), prep = JSON.parse(j.prep);
+    if (!form.fields) throw new Error('This one has to be submitted by you');
+    const clean = {};
+    for (const f of form.fields) if (typeof answers?.[f.key] === 'string') clean[f.key] = answers[f.key];
+    const blank = form.fields.filter(f => f.required && f.type !== 'file' && !clean[f.key]?.trim());
+    if (blank.length) throw new Error(`Still needs an answer: ${blank.map(f => f.label).join('; ')}`);
+    if (!process.env.AUTOPILOT_PRACTICE) takeSlot(form.url);
+    rememberAnswers(form.fields, prep.answers, clean, j);
+    for (const k in clean) prep.answers[k] = { value: clean[k], why: '' };
+    update(j.id, { status: 'approved', message: 'Waiting for its turn', prep: JSON.stringify(prep) });
+    const mine = jobFiles(j), cover = mine['cover_letter.pdf'];
+    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
+    line = line.then(() => background(j.id, async () => {
+      if (batch?.bad >= 2) return update(j.id, { status: 'ready', message: 'Not sent: the two before it were not confirmed, so I stopped.' });
+      update(j.id, { status: 'submitting', message: 'Filling in the form' });
+      const r = await apply({ url: form.url, saved: form.fields, answers: clean, files, submit: !process.env.AUTOPILOT_PRACTICE, alone: !!batch, picture: join(mine.dir, 'not-confirmed.png'), onState: (status, message) => update(j.id, { status, message }) });
+      if (batch) batch.bad = r.status === 'unconfirmed' ? batch.bad + 1 : 0;
+      if (r.status === 'submitted') markApplied(j, r.message);
+      else if (r.status === 'email_used') {
+        const next = swapEmail(form.fields, prep.answers, config.emails);
+        update(j.id, { status: 'ready', prep: JSON.stringify(prep), message: `The site did not accept this application: "${r.message}". ${next ? `Your email is now ${next}. If you have not applied to this job before, approve it again.` : ''} If you have, press "I already applied".` });
+      } else update(j.id, { status: r.status === 'practice' ? 'ready' : r.status, message: r.message });
+      log(`${j.company} - ${j.title}: ${r.message}`);
+    }));
+  },
+  async recruiter(j) {
+    if (looking.has(j.id)) throw new Error('Already looking');
+    looking.add(j.id);
+    try { await writeToRecruiter(j.id); } finally { looking.delete(j.id); }
+  },
+  async email(j, { subject, body }) {
+    const prep = JSON.parse(j.prep || '{}');
+    if (!prep.email_to || j.email_status === 'sent' || j.email_status === 'sending') throw new Error('No email to send for this job');
+    if (!subject?.trim() || !body?.trim()) throw new Error('Subject and message cannot be empty');
+    if (process.env.AUTOPILOT_PRACTICE) throw new Error('Practice run: emails are not sent');
+    update(j.id, { email_status: 'sending' });
+    try {
+      const secret = readFileSync(join(DATA, 'webhook-secret'), 'utf8').trim();
+      const r = await fetch(`http://127.0.0.1:5678/webhook/email-${secret}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ to: prep.email_to, subject, body, file: jobFiles(j)['resume.pdf'] }), signal: AbortSignal.timeout(60_000) });
+      if (!r.ok) throw new Error(r.status === 404 ? 'Email is not set up in n8n yet (see README)' : `n8n could not send it (${r.status})`);
+      update(j.id, { email_status: 'sent' });
+      writeSheet();
+    } catch (e) { update(j.id, { email_status: e.name === 'TimeoutError' ? 'unknown' : '' }); throw e; }
+  },
+  answer(j, { text, trapOk, remember }) {
+    const prep = JSON.parse(j.prep || '{}');
+    if (j.status !== 'needs_you' && !(j.status === 'ready' && prep.gap_questions?.length)) throw new Error('Nothing to answer');
+    if (prep.trap && !prep.gap_questions.length && !trapOk) throw new Error('Choose continue or skip');
+    const said = `${prep.gap_questions.map(q => `Q: ${q}`).join('\n')}\nUser: ${String(text || 'skip').slice(0, 3000)}`;
+    if (remember && prep.gap_questions.length) appendFileSync(join(DATA, 'gap-answers.md'), `\n${said}\n`);
+    update(j.id, { gap_answers: `${j.gap_answers}\n${trapOk ? '[TRAP OK]' : ''}\n${prep.gap_questions.length ? said : ''}`, status: 'preparing', message: 'Writing the documents' });
+    background(j.id, () => prepare(j.id));
+  },
+  jd(j, { text }) {
+    if (j.status !== 'needs_jd' || !(text?.trim().length > 200)) throw new Error('Paste the full job description');
+    update(j.id, { description: text.slice(0, 30_000), status: 'preparing', message: 'Writing the documents' });
+    background(j.id, () => prepare(j.id));
+  },
+  /** Opens the form filled in again and leaves submit to you, for one that may not have gone through. */
+  reopen(j, { answers }) {
+    const form = JSON.parse(j.form || 'null'), prep = JSON.parse(j.prep || '{}'), mine = jobFiles(j), cover = mine['cover_letter.pdf'];
+    if (j.status !== 'unconfirmed' || !form?.fields) throw new Error('Cannot open this one again');
+    if (process.env.AUTOPILOT_PRACTICE) throw new Error('Practice run: not opened, because you could send it by accident');
+    const values = Object.fromEntries(form.fields.map(f => [f.key, typeof answers?.[f.key] === 'string' ? answers[f.key] : prep.answers?.[f.key]?.value || '']));
+    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
+    update(j.id, { status: 'approved', message: 'Opening the form' });
+    line = line.then(() => background(j.id, async () => {
+      update(j.id, { status: 'submitting', message: 'Filling in the form. I will not press submit' });
+      const r = await apply({ url: form.url, saved: form.fields, answers: values, files, submit: true, byHand: true, onState: (status, message) => update(j.id, { status, message }) });
+      if (r.status === 'submitted') markApplied(j, r.message); else update(j.id, { status: 'unconfirmed', message: r.message });
+      log(`${j.company} - ${j.title}: ${r.message}`);
+    }));
+  },
+  applied(j) { markApplied(j, 'Marked applied by you'); },
+  outcome(j, { value }) {
+    if (!j.applied_at || !OUTCOMES.includes(value)) throw new Error('Cannot set that');
+    update(j.id, { outcome: value }); writeSheet();
+  },
+  skip(j) { update(j.id, { status: 'dismissed' }); },
+  /** You found the real application page of a job I could not fill. */
+  link(j, { url }) {
+    const to = new URL(String(url || '').trim());
+    if (to.protocol !== 'https:') throw new Error('Paste a link that starts with https://');
+    if (isManualSite(to.href)) throw new Error('LinkedIn and Indeed do not let me fill their forms. Paste the link to the employer\'s own page.');
+    if (!['ready', 'manual', 'failed'].includes(j.status)) throw new Error('Cannot change this one now');
+    if (db.prepare('SELECT 1 FROM jobs WHERE url=? AND id<>?').get(to.href, j.id)) throw new Error('That link belongs to another job in your list');
+    update(j.id, { url: to.href, form: null, status: 'preparing', message: 'Reading the form' });
+    background(j.id, () => prepare(j.id));
+  },
+  retry(j) {
+    if (!['failed', 'ready'].includes(j.status)) throw new Error('Cannot redo this one now');
+    update(j.id, { status: 'preparing', message: 'Trying again', form: null });
+    background(j.id, () => prepare(j.id));
+  },
+  async show(j, { file }) { await run('open', [Object.hasOwn(FILES, file || '') ? jobFiles(j)[file] : jobFiles(j).dir]); }, // the page never loads a PDF: some browsers download it
+};
+
+let starting = false;
+export function serve(onFinish, onStart) {
+  const server = createServer(async (req, res) => {
+    const send = (code, body, type = 'application/json', more = {}) => { res.writeHead(code, { ...more, 'content-type': type, 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+    try {
+      // Only this page, on this Mac, may talk to the server.
+      if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return send(403, { error: 'forbidden' });
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      if (req.method === 'GET' && url.pathname === '/') return send(200, readFileSync(join(ROOT, 'review.html'), 'utf8').replace('__TOKEN__', token), 'text/html; charset=utf-8');
+      const file = /^\/files\/(\d+)\/([\w.]+)$/.exec(url.pathname);
+const doc = file && FILES[file[2]] && getJob(Number(file[1]));
+      if (req.method === 'GET' && doc && existsSync(jobFiles(doc)[file[2]])) { const f = jobFiles(doc)[file[2]]; return send(200, readFileSync(f), FILES[file[2]], { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(f))}` }); }
+      if (req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
+      if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
+        engine: currentEngine(), practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), progress: progressNow(),
+        jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked','dismissed') ORDER BY score DESC`).all().map(publicJob) });
+      if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
+      if (req.method === 'GET' && url.pathname === '/api/options') return send(200, await startOptions());
+      if (req.method !== 'POST') return send(404, { error: 'not found' });
+      let raw = '';
+      for await (const c of req) { raw += c; if (raw.length > 500_000) return send(413, { error: 'Too long' }); }
+      const body = JSON.parse(raw || '{}');
+      if (url.pathname === '/api/link') {
+        const link = new URL(body.url);
+        if (!/^https?:$/.test(link.protocol)) throw new Error('That is not a web link');
+        mkdirSync(join(ROOT, 'inbox'), { recursive: true });
+        appendFileSync(join(ROOT, 'inbox/links.txt'), `${link.href}\n`);
+        return send(200, { ok: true });
+      }
+      if (url.pathname === '/api/send-all') {
+        const batch = { bad: 0 }, failed = []; let sending = 0;
+        for (const id of Array.isArray(body.ids) ? body.ids : []) {
+          const j = Number.isInteger(id) && getJob(id), prep = j?.prep && JSON.parse(j.prep);
+          try {
+            if (!prep || !isComplete(j, JSON.parse(j.form || 'null'), prep)) throw new Error('not complete any more');
+            actions.approve(j, { answers: Object.fromEntries(Object.entries(prep.answers).map(([k, a]) => [k, a.value || ''])) }, batch); sending++;
+          } catch (e) { failed.push(`${j?.company || id}: ${e.message}`); }
+        }
+        return send(200, { sending, failed });
+      }
+      if (url.pathname === '/api/start') {
+        if (starting || existsSync(join(DATA, 'running'))) return send(409, { error: 'A run is already going' });
+        const choices = checkChoices(body);
+        starting = true;
+        try {
+          saveChoices(choices);
+          if (body.practice) process.env.AUTOPILOT_PRACTICE = '1'; else delete process.env.AUTOPILOT_PRACTICE;
+          auto = null;
+          await onStart();
+          if (body.auto === true && !body.practice) auto = { bad: 0, skip: new Set() };
+        } finally { starting = false; }
+        return send(200, { ok: true });
+      }
+      if (url.pathname === '/api/use-apify') { saveChoices({ apify: body.on === true }); return send(200, { on: body.on === true }); }
+      if (url.pathname === '/api/auto-off') { auto = null; return send(200, { ok: true }); }
+      if (url.pathname === '/api/sheet') { writeSheet(); await openSheet(); return send(200, { ok: true }); }
+      if (url.pathname === '/api/finish') {
+        const busy = db.prepare(`SELECT count(*) n FROM jobs WHERE status IN ('approved','submitting','your_turn')`).get().n;
+        if (busy && !body.force) return send(409, { error: `${busy} application(s) still being sent` });
+        send(200, { ok: true });
+        return onFinish();
+      }
+      const m = /^\/api\/jobs\/(\d+)\/(\w+)$/.exec(url.pathname);
+      const job = m && getJob(Number(m[1]));
+      if (!job || !Object.hasOwn(actions, m[2])) return send(404, { error: 'not found' });
+      await actions[m[2]](job, body);
+      send(200, publicJob(getJob(job.id)));
+    } catch (e) { send(400, { error: e.message }); }
+  });
+  // A crash mid-submit leaves the outcome unknown, so never send those again by themselves.
+  db.prepare(`UPDATE jobs SET status='unconfirmed', message='Interrupted while sending. Check your email before trying again.' WHERE status IN ('submitting','your_turn')`).run();
+  db.prepare(`UPDATE jobs SET status='unconfirmed' WHERE status='approved' AND message='Opening the form'`).run();
+  db.prepare(`UPDATE jobs SET status='ready', message='' WHERE status='approved'`).run();
+  db.prepare(`UPDATE jobs SET status='ranked' WHERE status='preparing'`).run();
+  // Older jobs that stopped at a skill question are written on the next run, without claiming that skill.
+  for (const j of db.prepare(`SELECT id, prep, form FROM jobs WHERE status='needs_you'`).all()) { const p = JSON.parse(j.prep || '{}'); if (!p.trap && !p.resume_latex) update(j.id, { status: 'ranked', message: '', form: j.form?.includes('"fields":[') ? j.form : null }); } // no form found: look for the company's page again
+  setInterval(() => { try { autoSend(); } catch (e) { log(e.message); } }, 3000).unref();
+  return new Promise((ok, fail) => { server.on('error', fail); server.listen(PORT, '127.0.0.1', () => ok(server)); });
+}

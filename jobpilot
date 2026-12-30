@@ -1,0 +1,6 @@
+#!/bin/bash
+# The `jobpilot` command. Everything lives in this folder on the external drive.
+DIR="/Volumes/Mac Mini 1tb Ext/Projects/Misc/job-autopilot"
+[ -f "$DIR/main.mjs" ] || { echo "Connect the external drive \"Mac Mini 1tb Ext\" first, then run jobpilot again."; exit 1; }
+cd "$DIR" || exit 1
+exec caffeinate -i node main.mjs "$@"

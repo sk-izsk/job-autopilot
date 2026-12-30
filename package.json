@@ -1,0 +1,12 @@
+{
+  "name": "job-autopilot",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "n8n": "^2.50.21",
+    "playwright": "^1.66.1"
+  },
+  "scripts": {
+    "test": "node --test --test-force-exit test.mjs"
+  }
+}

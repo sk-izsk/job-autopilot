@@ -1,0 +1,87 @@
+// What you applied to (a spreadsheet), the form answers you gave, and how many went to each site today.
+import { readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { config, DATA, db } from './lib.mjs';
+
+// ---------- spreadsheet ----------
+export const SHEET = join(DATA, 'Applications.csv');
+export const OUTCOMES = ['', 'Interview', 'Offer', 'Rejected', 'Withdrawn'];
+const localDay = (iso, plus = 0) => { const d = new Date(iso); d.setDate(d.getDate() + plus); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+// Company and job names come from the web: a leading = + - @ would run as a formula in Excel.
+const cell = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
+export function writeSheet() {
+  const rows = db.prepare('SELECT * FROM jobs WHERE applied_at IS NOT NULL ORDER BY applied_at DESC').all().map(j => [
+    j.company, j.title, j.outcome || 'Applied', localDay(j.applied_at), j.outcome ? '' : localDay(j.applied_at, 7), j.score, j.location, j.source, j.email_status === 'sent' ? 'Yes' : '', j.url]);
+  const all = [['Company', 'Role', 'Status', 'Date applied', 'Follow up on', 'Score', 'Location', 'Found in', 'Recruiter emailed', 'Link'], ...rows];
+  writeFileSync(SHEET, `\uFEFF${all.map(r => r.map(cell).join(',')).join('\r\n')}\r\n`); // the BOM keeps é readable in Excel
+}
+
+// ---------- form answers ----------
+const ANSWERS = join(DATA, 'form-answers.json');
+const load = () => existsSync(ANSWERS) ? JSON.parse(readFileSync(ANSWERS, 'utf8')) : {};
+const keyOf = f => f.label.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// The right answer can change with the country, employer or role, so these are shown but never filled in for you.
+const ASK_EACH_TIME = /sponsor|visa|work permit|authori[sz]|eligib|legal|citizen|resident|export|government|clearance|salary|compensation|pay (range|expect)|relocat|commut|on.?site|hybrid|previous|former|ever (been|work)|employed by|worked (for|at)|relative|certif|agree|consent|acknowledg|criminal|convict|years|experience/i;
+const usable = f => !['file', 'textarea', 'checkbox'].includes(f.type) && keyOf(f).length > 2;
+
+// Given out only when the form makes them mandatory. The first pattern matches the line in my-answers.md, the second the form question.
+const PRIVATE = [[/^- phone/i, /phone|mobile|\bcell\b|\btel\b/i], [/^- preferred pronouns/i, /pronoun/i], [/^- full mailing address/i, /(?<!e-?mail )(?<!web )address|street|postal|postcode|\bzip\b/i]];
+/** my-answers.md without the private lines this form does not require. */
+export const answersFor = (text, fields) => text.split('\n').filter(l => { const p = PRIVATE.find(([line]) => line.test(l)); return !p || fields.some(f => f.required && p[1].test(f.label)); }).join('\n');
+/** Which private details ended up in a document, where they never belong. */
+export const leaked = (text, doc) => { const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''); return text.split('\n').filter(l => /^- (phone|full mailing)/i.test(l)).some(l => { const v = l.slice(l.indexOf(':') + 1).split(',')[0], n = flat(v).replace(/^1(?=\d{10}$)/, ''); return n.length > 6 && flat(doc).includes(n); }); };
+
+/** Saves what you typed or corrected yourself, not what the AI already had right. */
+export function rememberAnswers(fields, proposed, given, job) {
+  const saved = load();
+  for (const f of fields.filter(usable)) {
+    const now = given[f.key]?.trim() || '', before = proposed[f.key]?.value?.trim() || '';
+    if (now === before) continue;
+    if (now && now.length <= 200) saved[keyOf(f)] = { answer: now, from: [job.company, job.location].filter(Boolean).join(', '), on: localDay(Date.now()) };
+    else delete saved[keyOf(f)];
+  }
+  writeFileSync(`${ANSWERS}.new`, JSON.stringify(saved, null, 1), { mode: 0o600 }); renameSync(`${ANSWERS}.new`, ANSWERS);
+}
+/** Adds saved answers to a form's proposed answers. Sensitive ones come back as `last`, a suggestion you have to click. */
+export function recallAnswers(fields, answers) {
+  const saved = load(), out = { ...answers };
+  for (const f of fields.filter(usable)) {
+    const s = saved[keyOf(f)];
+    if (!s) continue;
+    const option = f.options.length ? s.answer.split('\n').every(a => f.options.some(o => o.toLowerCase() === a.toLowerCase())) : true;
+    if (!option) continue;
+    out[f.key] = ASK_EACH_TIME.test(f.label) ? { value: out[f.key]?.value || '', why: out[f.key]?.why || '', last: s } : { value: s.answer, why: '' };
+  }
+  for (const f of fields) if (!f.required && PRIVATE.some(([, q]) => q.test(f.label))) out[f.key] = { value: '', why: 'Optional, so left out' };
+  return out;
+}
+
+// ---------- backup emails ----------
+/** The next address to try: down the list, then name+1@, name+2@ of the last one. */
+export function nextEmail(list, current) {
+  const at = list.findIndex(e => e.toLowerCase() === current.toLowerCase()), [name, host] = list.at(-1).split('@');
+  if (at >= 0 && at < list.length - 1) return list[at + 1];
+  const [, n] = current.toLowerCase().startsWith(`${name}+`.toLowerCase()) && /\+(\d+)@/.exec(current) || [];
+  return at < 0 && !n ? list[0] : `${name}+${Number(n || 0) + 1}@${host}`;
+}
+/** Puts the next address in every email box of the form. Returns it, or null when the form has no email box. */
+export function swapEmail(fields, answers, list) {
+  const boxes = fields.filter(f => /e-?mail/i.test(f.label + f.key) && /^\S+@\S+$/.test(answers[f.key]?.value?.trim() || ''));
+  if (!boxes.length || !list?.length) return null;
+  const old = answers[boxes[0].key].value.trim(), next = nextEmail(list, old);
+  for (const f of boxes) if (answers[f.key].value.trim() === old) answers[f.key] = { value: next, why: '' };
+  return next;
+}
+
+// ---------- daily limit ----------
+db.exec('CREATE TABLE IF NOT EXISTS sends(site TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP)');
+/** greenhouse.io for job-boards.greenhouse.io, so every company on one system counts together. */
+export function siteOf(url) {
+  const p = new URL(url).hostname.split('.');
+  return p.slice(p.length > 2 && p.at(-1).length === 2 && p.at(-2).length <= 3 ? -3 : -2).join('.');
+}
+export function takeSlot(url) {
+  const site = siteOf(url), n = db.prepare(`SELECT count(*) n FROM sends WHERE site=? AND date(at,'localtime')=date('now','localtime')`).get(site).n;
+  if (n >= config.dailyLimitPerSite) throw new Error(`${n} applications already went to ${site} today, which is your daily limit. Approve this one tomorrow.`);
+  db.prepare('INSERT INTO sends(site) VALUES(?)').run(site);
+}

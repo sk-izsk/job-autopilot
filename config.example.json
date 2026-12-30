@@ -1,0 +1,355 @@
+{
+  "engine": "claude",
+  "whenLimitHit": "switch",
+  "switchBetween": [
+    "claude",
+    "codex"
+  ],
+  "ai": {
+    "claude": {
+      "light": {
+        "model": "haiku",
+        "effort": "high"
+      },
+      "strong": {
+        "model": "sonnet",
+        "effort": "medium"
+      }
+    },
+    "codex": {
+      "light": {
+        "model": "gpt-6-luna",
+        "effort": "high"
+      },
+      "strong": {
+        "model": "gpt-6.2-sol",
+        "effort": "medium"
+      }
+    },
+    "gemini": {
+      "light": {
+        "model": "flash-lite",
+        "effort": "high"
+      },
+      "strong": {
+        "model": "flash",
+        "effort": "medium"
+      }
+    },
+    "opencode": {
+      "light": {
+        "model": "",
+        "effort": ""
+      },
+      "strong": {
+        "model": "",
+        "effort": ""
+      }
+    }
+  },
+  "models": {
+    "claude": [
+      "haiku",
+      "sonnet"
+    ],
+    "codex": [
+      "gpt-6-luna",
+      "gpt-6.2-sol"
+    ],
+    "gemini": [
+      "flash-lite",
+      "flash",
+      "pro"
+    ]
+  },
+  "work": {
+    "firstLook": "light",
+    "ranking": "strong",
+    "webSearch": "light",
+    "companyResearch": "light",
+    "writing": "strong"
+  },
+  "emails": [
+    "you@example.com"
+  ],
+  "maxJobs": 30,
+  "dailyLimitPerSite": 20,
+  "maxRankPerRun": 150,
+  "minScore": 50,
+  "minScoreBySource": {
+    "government": 20
+  },
+  "foundDays": 7,
+  "postedDays": 30,
+  "reapplyAfterDays": 7,
+  "keepFilesDays": 30,
+  "fileNames": {
+    "resume": "Resume",
+    "cover": "Cover_letter"
+  },
+  "parallel": 2,
+  "profiles": [
+    "engineering",
+    "support"
+  ],
+  "jobRules": "Write in your own words where you want to work, for example: remote from any country, or on-site in Toronto. These rules win over the ranking rules.",
+  "companyResearch": true,
+  "sources": [
+    "ai-job-crawler",
+    "career-ops",
+    "google",
+    "linkedin",
+    "curated",
+    "hiring-cafe",
+    "indeed",
+    "government",
+    "web-search",
+    "wellfound",
+    "inbox"
+  ],
+  "curated": [
+    {
+      "provider": "remotive"
+    },
+    {
+      "provider": "workingnomads"
+    },
+    {
+      "provider": "nodesk"
+    },
+    {
+      "provider": "jobspresso"
+    },
+    {
+      "provider": "4dayweek"
+    },
+    {
+      "provider": "builtin",
+      "builtin": {
+        "scope": "remote",
+        "categories": [
+          "dev-engineering"
+        ],
+        "max_pages": 4
+      }
+    },
+    {
+      "provider": "startup-jobs",
+      "startup_jobs": {
+        "role": "full-stack-engineer",
+        "workplace": "remote"
+      }
+    },
+    {
+      "provider": "startup-jobs",
+      "startup_jobs": {
+        "role": "frontend-engineer",
+        "workplace": "remote"
+      }
+    },
+    {
+      "provider": "startup-jobs",
+      "startup_jobs": {
+        "role": "technical-support-engineer",
+        "workplace": "remote"
+      }
+    },
+    {
+      "provider": "a16z-speedrun-talent",
+      "max_pages": 4,
+      "a16z_speedrun_talent": {
+        "filters": {
+          "scope": "everywhere",
+          "fn": "engineering",
+          "wp": "remote",
+          "posted": "7d"
+        },
+        "fetchDetails": true,
+        "detailLimit": 100
+      }
+    },
+    {
+      "provider": "wttj",
+      "wttj": {
+        "filters": "offices.country_code:CA",
+        "queries": [
+          "frontend",
+          "full stack",
+          "react",
+          "software engineer",
+          "technical support",
+          "support specialist"
+        ],
+        "max_hits": 100
+      }
+    }
+  ],
+  "webSearches": [
+    "senior frontend or React engineer, remote open to Canada or in Montréal",
+    "senior full-stack engineer (TypeScript, Next.js, Node), remote open to Canada or in Montréal",
+    "technical support specialist, IT support analyst or support engineer, remote open to Canada or in Montréal"
+  ],
+  "indeed": {
+    "country": "CA",
+    "maxDetails": 30,
+    "searches": [
+      {
+        "search": "frontend developer",
+        "location": "Montréal, QC"
+      },
+      {
+        "search": "full stack developer",
+        "location": "Montréal, QC"
+      },
+      {
+        "search": "react developer",
+        "location": "remote"
+      },
+      {
+        "search": "technical support",
+        "location": "Montréal, QC",
+        "support": true
+      },
+      {
+        "search": "technical support",
+        "location": "remote",
+        "support": true
+      }
+    ]
+  },
+  "wellfound": {
+    "roles": [
+      "frontend-engineer",
+      "full-stack-engineer"
+    ],
+    "remote": true,
+    "max_companies": 10,
+    "titleMatch": "front.?end|full.?stack|react|web|software engineer",
+    "locationMatch": "canada|montr|toronto|vancouver|ottawa|calgary|^remote$"
+  },
+  "paths": {
+    "crawler": "../ai-job-search-crawller",
+    "careerOps": "../career-ops",
+    "zskJd": "~/.agents/skills/zsk-jd"
+  },
+  "apify": {
+    "maxUsdPerSearch": 0.5,
+    "googleDateRange": "d1",
+    "googleSearches": [
+      "(site:job-boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com OR site:apply.workable.com) (\"frontend\" OR \"front-end\" OR \"react\") (engineer OR developer) canada",
+      "(site:job-boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com OR site:apply.workable.com) (\"full stack\" OR \"full-stack\") (engineer OR developer) canada",
+      "(react OR frontend OR \"full stack\") (developer OR engineer) (montréal OR montreal) jobs",
+      "(site:job-boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com OR site:apply.workable.com) (\"technical support\" OR \"IT support\" OR \"support engineer\" OR \"support specialist\") canada",
+      "(\"technical support\" OR \"IT support\" OR \"help desk\" OR \"service desk\") (montréal OR montreal) jobs",
+      "(site:myworkdayjobs.com OR site:jobs.smartrecruiters.com OR site:icims.com OR site:jobs.jobvite.com OR site:recruitee.com OR site:applytojob.com) (\"frontend\" OR \"front-end\" OR \"react\" OR \"full stack\" OR \"full-stack\") (engineer OR developer) canada",
+      "(site:myworkdayjobs.com OR site:jobs.smartrecruiters.com OR site:icims.com OR site:jobs.jobvite.com OR site:recruitee.com OR site:applytojob.com) (\"technical support\" OR \"IT support\" OR \"support engineer\" OR \"support specialist\") canada"
+    ],
+    "hiringCafe": {
+      "searchQueries": [
+        "frontend engineer",
+        "full stack engineer",
+        "technical support",
+        "IT support"
+      ],
+      "location": "Canada",
+      "postedWithinDays": 2,
+      "sortBy": "date",
+      "maxItems": 80
+    },
+    "linkedin": {
+      "location": "Canada",
+      "datePosted": "r604800",
+      "limitPerSearch": 50,
+      "limitPerDailySearch": 25,
+      "searches": [
+        {
+          "search": "frontend developer"
+        },
+        {
+          "search": "react developer"
+        },
+        {
+          "search": "full stack developer"
+        },
+        {
+          "search": "technical support",
+          "support": true
+        },
+        {
+          "search": "IT support",
+          "support": true
+        }
+      ]
+    }
+  },
+  "government": {
+    "titleMatch": "software|developer|d[ée]velopp|programm(er|eur)|\\bweb\\b|front.?end|full.?stack|devops|application|\\bIT\\b|\\bTI\\b|information technology|systems? analyst|solutions? architect|digital|\\bUX\\b|\\bAI\\b|\\bdata (engineer|analyst|scientist)|technical support|help.?desk|service desk|desktop support",
+    "searches": [
+      "software",
+      "developer",
+      "programmer",
+      "web",
+      "information technology",
+      "technical support"
+    ],
+    "federalSearches": [
+      "software",
+      "developer",
+      "programmer",
+      "web",
+      "IT",
+      "information technology",
+      "technical support"
+    ],
+    "boards": [
+      {
+        "name": "City of Toronto",
+        "url": "https://jobs.toronto.ca/jobsatcity"
+      },
+      {
+        "name": "City of Vancouver",
+        "url": "https://jobs.vancouver.ca"
+      },
+      {
+        "name": "City of Ottawa",
+        "url": "https://jobs-emplois.ottawa.ca"
+      },
+      {
+        "name": "City of Mississauga",
+        "url": "https://jobs.mississauga.ca"
+      },
+      {
+        "name": "City of Regina",
+        "url": "https://jobs.regina.ca"
+      },
+      {
+        "name": "Government of Alberta",
+        "url": "https://jobpostings.alberta.ca"
+      },
+      {
+        "name": "Government of Nova Scotia",
+        "url": "https://jobs.novascotia.ca"
+      },
+      {
+        "name": "Bank of Canada",
+        "url": "https://careers.bankofcanada.ca"
+      },
+      {
+        "name": "National Research Council Canada",
+        "url": "https://recruitment-recrutement.nrc-cnrc.gc.ca"
+      },
+      {
+        "name": "Canada Post",
+        "url": "https://jobs.canadapost.ca"
+      },
+      {
+        "name": "Hydro One",
+        "url": "https://jobs.hydroone.com"
+      },
+      {
+        "name": "Canada Mortgage and Housing Corporation",
+        "url": "https://careers.cmhc-schl.gc.ca"
+      }
+    ]
+  }
+}

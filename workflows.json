@@ -1,0 +1,300 @@
+[
+ {
+  "id": "jobautopilotmain",
+  "name": "Job autopilot",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1"
+  },
+  "nodes": [
+   {
+    "id": "start",
+    "name": "Start",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "run-__SECRET__",
+     "responseMode": "onReceived",
+     "options": {}
+    },
+    "webhookId": "job-autopilot-run"
+   },
+   {
+    "id": "find-jobs",
+    "name": "Find jobs",
+    "type": "n8n-nodes-base.executeCommand",
+    "typeVersion": 1,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "command": "cd \"$AUTOPILOT_DIR\" && \"$AUTOPILOT_NODE\" autopilot.mjs collect 2>&1 | tee -a data/run.log"
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "rank-jobs",
+    "name": "Rank jobs",
+    "type": "n8n-nodes-base.executeCommand",
+    "typeVersion": 1,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "command": "cd \"$AUTOPILOT_DIR\" && \"$AUTOPILOT_NODE\" autopilot.mjs rank 2>&1 | tee -a data/run.log"
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "write-applications",
+    "name": "Write applications",
+    "type": "n8n-nodes-base.executeCommand",
+    "typeVersion": 1,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "command": "cd \"$AUTOPILOT_DIR\" && \"$AUTOPILOT_NODE\" autopilot.mjs prepare 2>&1 | tee -a data/run.log"
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "done",
+    "name": "Done",
+    "type": "n8n-nodes-base.executeCommand",
+    "typeVersion": 1,
+    "position": [
+     880,
+     0
+    ],
+    "parameters": {
+     "command": "rm -f \"$AUTOPILOT_DIR/data/running\""
+    }
+   }
+  ],
+  "connections": {
+   "Start": {
+    "main": [
+     [
+      {
+       "node": "Find jobs",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Find jobs": {
+    "main": [
+     [
+      {
+       "node": "Rank jobs",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Rank jobs": {
+    "main": [
+     [
+      {
+       "node": "Write applications",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Write applications": {
+    "main": [
+     [
+      {
+       "node": "Done",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "jobautopilotmail",
+  "name": "Send approved email",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1"
+  },
+  "nodes": [
+   {
+    "id": "approved-email",
+    "name": "Approved email",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "email-__SECRET__",
+     "responseMode": "lastNode",
+     "options": {}
+    },
+    "webhookId": "job-autopilot-email"
+   },
+   {
+    "id": "read-resume",
+    "name": "Read resume",
+    "type": "n8n-nodes-base.readWriteFile",
+    "typeVersion": 1,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "operation": "read",
+     "fileSelector": "={{ $json.body.file }}",
+     "options": {
+      "fileName": "Resume.pdf"
+     }
+    }
+   },
+   {
+    "id": "send-email",
+    "name": "Send email",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "fromEmail": "",
+     "toEmail": "={{ $('Approved email').item.json.body.to }}",
+     "subject": "={{ $('Approved email').item.json.body.subject }}",
+     "emailFormat": "text",
+     "text": "={{ $('Approved email').item.json.body.body }}",
+     "options": {
+      "attachments": "data",
+      "appendAttribution": false
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Approved email": {
+    "main": [
+     [
+      {
+       "node": "Read resume",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Read resume": {
+    "main": [
+     [
+      {
+       "node": "Send email",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "jobautopilotlinkedin",
+  "name": "LinkedIn alert emails",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1"
+  },
+  "nodes": [
+   {
+    "id": "new-linkedin-alert",
+    "name": "New LinkedIn alert",
+    "type": "n8n-nodes-base.emailReadImap",
+    "typeVersion": 2,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "postProcessAction": "nothing",
+     "format": "simple",
+     "options": {
+      "customEmailConfig": "[\"UNSEEN\", [\"FROM\", \"jobalerts-noreply@linkedin.com\"], [\"SINCE\", \"{{ $today.minus({days: 3}).toFormat('dd-LLL-yyyy') }}\"]]"
+     }
+    }
+   },
+   {
+    "id": "to-text-file",
+    "name": "To text file",
+    "type": "n8n-nodes-base.convertToFile",
+    "typeVersion": 1.1,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "operation": "toText",
+     "sourceProperty": "textPlain",
+     "options": {}
+    }
+   },
+   {
+    "id": "save-to-inbox",
+    "name": "Save to inbox",
+    "type": "n8n-nodes-base.readWriteFile",
+    "typeVersion": 1,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "operation": "write",
+     "fileName": "=__DIR__/inbox/linkedin-{{ $now.toMillis() }}-{{ $itemIndex }}.txt",
+     "options": {}
+    }
+   }
+  ],
+  "connections": {
+   "New LinkedIn alert": {
+    "main": [
+     [
+      {
+       "node": "To text file",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "To text file": {
+    "main": [
+     [
+      {
+       "node": "Save to inbox",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ }
+]

@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job applications</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f7f5, #161917); --card: light-dark(#fff, #1f2421); --line: light-dark(#dde1dc, #333a35); --text: light-dark(#1c231e, #e8ece9); --dim: light-dark(#5b665e, #a0aaa3); --go: light-dark(#17663f, #4fbf86); --go-text: light-dark(#fff, #0c1a12); --warn: light-dark(#8a4b00, #f0b05a); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template: auto 1fr / 340px 1fr; }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
+#use-apify { display: flex; align-items: center; margin: 0; padding: 8px 0 8px 8px; } #use-apify + #apify { margin-left: -6px; } #use-apify:not(:has(:checked)) + #apify summary { opacity: .55; }
+#apify { position: relative; } #apify summary { border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; background: var(--card); }
+#apify ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; margin: 0; padding: 6px 14px; list-style: none; width: max-content; max-width: 90vw; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0005; }
+#apify li { padding: 6px 0; } #apify small { display: block; color: var(--dim); }
+#work { flex-basis: 100%; display: grid; gap: 6px; } #work[hidden] { display: none; }
+#pct { font-size: 22px; } #work div { align-items: baseline; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; } progress { width: 100%; height: 8px; accent-color: var(--go); }
+h1 { font-size: 17px; margin: 0; } h2 { font-size: 21px; margin: 0; line-height: 1.25; } h3 { font-size: 15px; margin: 28px 0 8px; }
+#info { color: var(--dim); flex: 1; }
+nav { overflow: auto; border-right: 1px solid var(--line); padding: 8px; }
+nav { padding-top: 0; } #find { position: sticky; top: 0; z-index: 1; width: 100%; margin: 8px 0; box-sizing: border-box; }
+nav summary { font-size: 13px; font-weight: 700; color: var(--dim); margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; } nav summary:hover { background: var(--card); }
+nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; }
+nav button.go, nav button.go:hover { background: var(--go); text-align: center; }
+nav button:not(.go):hover, nav button[aria-current=true] { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+fieldset { border: 0; padding: 0; margin: 20px 0; } legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { display: flex; gap: 10px; align-items: start; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; font-weight: 400; }
+.pick:has(:checked) { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); } .pick:has(:disabled) { opacity: .5; cursor: default; }
+.picks > label[for] { flex-basis: 100%; margin: 0; font-weight: 400; color: var(--dim); } .picks > input[type=number] { width: 100px; }
+.pick input[type] { flex: none; width: auto; accent-color: var(--go); margin: 4px 0 0; } .pick small { display: block; color: var(--dim); }
+ul.all { list-style: none; padding: 0; } ul.all li { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; } ul.all .pick { flex: 1; margin: 0; } ul.all .row { margin: 0; } ul.all .need { color: var(--warn); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; } .two label { margin-top: 8px; }
+summary { cursor: pointer; }
+nav small, .dim { color: var(--dim); }
+main { overflow: auto; padding: 24px 28px 80px; } main > * { max-width: 780px; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 7px 14px; }
+button.go { background: var(--go); color: var(--go-text); border-color: transparent; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+input:not([type=checkbox]), textarea, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+textarea { min-height: 96px; resize: vertical; }
+label { display: block; margin: 14px 0 4px; font-weight: 550; } .need { color: var(--warn); font-weight: 400; }
+label.check { display: flex; gap: 8px; font-weight: 400; align-items: start; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; align-items: center; }
+.msg { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 14px; margin: 14px 0; }
+pre { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+form.link { display: flex; gap: 6px; } form.link input { width: 220px; }
+#toast { position: fixed; right: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; max-width: 420px; } #toast:empty { display: none; }
+@media (max-width: 800px) { body { grid-template: auto 38vh 1fr / 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
+@media (max-width: 800px) { #apify ul { right: auto; left: 0; } }
+.last { margin-top: 6px; } .last button { padding: 3px 10px; }
+header { flex-wrap: wrap; } #info { white-space: nowrap; }
+@media (max-width: 800px) { #info { white-space: normal; } }
+</style>
+<header>
+  <h1>Job applications</h1><span id="info" role="status"></span>
+  <form class="link"><input type="url" required placeholder="Paste a job link" aria-label="Job link"><button>Add</button></form>
+  <button id="stop-auto" hidden>Stop sending</button>
+  <button id="new" hidden>Find new jobs</button>
+  <label id="use-apify" title="Untick to search without Apify"><input type="checkbox" checked aria-label="Use Apify for searching"></label>
+  <details id="apify"><summary>Apify</summary><ul></ul></details>
+  <button id="sheet">Open spreadsheet</button>
+  <button id="finish">Finish and close</button>
+  <div id="work" hidden><div><span><strong id="pct"></strong> <span id="step"></span></span><span id="time" class="dim"></span></div><progress aria-labelledby="step"></progress></div>
+</header>
+<nav aria-label="Jobs"><input type="search" id="find" placeholder="Search this list" aria-label="Search this list"><div id="list"></div></nav><main><p class="dim">Pick a job on the left.</p></main>
+<div id="toast" role="alert"></div>
+<script>
+const TOKEN = '__TOKEN__', $ = s => document.querySelector(s);
+const GROUPS = [['needs_you', 'Needs your answer'], ['your_turn', 'Finish in the browser'], ['ready', 'Ready to review'], ['manual', 'Apply yourself'], ['needs_jd', 'Needs the job description'], ['approved', 'Sending'], ['submitting', 'Sending'],
+  ['preparing', 'Being written'], ['unconfirmed', 'Check if it went through'], ['failed', 'Problems'], ['submitted', 'Applied']];
+// A written job without a form I can fill is yours to send.
+const byHand = j => j.status === 'manual' || (j.status === 'ready' && !j.canSubmit), place = j => byHand(j) ? 'manual' : j.status;
+// The open job is in the address (#717), so a reload, a bookmark and the Back button all return to it.
+const fromAddress = () => { const h = location.hash.slice(1); return h === 'all' ? h : Number(h) || null; };
+let jobs = [], current = fromAddress(), shown = '', timer;
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+function toast(t) { $('#toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('#toast').textContent = '', 7000); }
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-token': TOKEN, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  const d = await r.json(); if (!r.ok) throw Object.assign(new Error(d.error), { code: r.status }); return d;
+}
+async function act(name, body = {}) { try { await api(`/api/jobs/${current}/${name}`, body); shown = ''; } catch (e) { toast(e.message); } await refresh(); }
+const btn = (text, fn, cls = '') => el('button', { type: 'button', textContent: text, className: cls, onclick: async e => { e.target.disabled = true; try { await fn(); } finally { e.target.disabled = false; } } });
+const copy = get => btn('Copy', async () => { await navigator.clipboard.writeText(get()); toast('Copied'); });
+
+const mins = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+async function showApify() {
+  let all, on; try { ({ on, tokens: all } = await api('/api/apify')); $('#use-apify input').checked = on; } catch { all = null; }
+  const day = d => new Date(d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+  const used = all?.find(t => t.inUse), money = t => t.problem || `$${t.left.toFixed(2)} left`;
+  $('#apify summary').textContent = on === false ? 'Apify: off' : !all ? 'Apify: could not check' : !all.length ? 'Apify: no token' : used ? `Apify ${used.token}: ${money(used)}` : 'Apify: every token rejected';
+  $('#apify ul').replaceChildren(...(all || []).map(t => el('li', {}, `Token ${t.token}${t.inUse ? ' (in use)' : ''}: ${money(t)}`, t.problem ? null : el('small', { textContent: `of $${t.total}, resets ${day(t.resets)}` }))));
+  if (!all || all.some(t => t.problem === 'could not check')) setTimeout(showApify, 20_000);
+}
+document.addEventListener('click', e => { if (!$('#apify').contains(e.target)) $('#apify').open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#apify').open = false; });
+$('#use-apify input').onchange = async e => { const on = e.target.checked; try { await api('/api/use-apify', { on }); toast(on ? 'Apify is on' : 'Apify is off. LinkedIn, Google and Hiring Cafe are skipped; the free sources still run.'); } catch (err) { toast(err.message); } showApify(); };
+showApify(); setInterval(showApify, 300_000);
+let work = null, busy = false;
+function tick() { if (work) $('#time').textContent = [work.left > 60_000 && `about ${Math.round(work.left / 60_000)} min left`, work.since && `running ${mins(Date.now() - work.since)}`].filter(Boolean).join(' · '); }
+function showWork(d, writing) {
+  const p = d.progress, bar = $('#work progress');
+  work = d.running ? p || {} : writing ? {} : null;
+  $('#work').hidden = !work; if (!work) return;
+  const known = d.running && p;
+  $('#pct').textContent = known ? `${p.pct}%` : '';
+  const text = !d.running ? `Writing ${writing} application${writing > 1 ? 's' : ''}, about 5 minutes each` : !p ? 'Working. The percentage shows from your next run.' : `${p.text}${p.total ? `, ${p.done} of ${p.total} done` : ''}`;
+  if ($('#step').textContent !== text) $('#step').textContent = text;
+  if (known) { bar.max = 100; bar.value = p.pct; } else bar.removeAttribute('value'); // no number: the bar moves by itself
+  // Time left comes from how fast this run is writing, so it needs one finished application.
+  work.left = known && p.text === 'Writing applications' && p.done ? (p.at - p.began) / p.done * (p.total - p.done) - (Date.now() - p.at) : 0;
+  $('#time').textContent = ''; tick();
+}
+setInterval(tick, 1000);
+$('#find').oninput = () => { $('nav').scrollTop = 0; refresh(); };
+
+// Which groups you closed, remembered in this browser. Searching opens them all.
+const folded = new Set(JSON.parse(localStorage.getItem('folded') || '[]'));
+function head(title, n) {
+  const s = el('summary', { textContent: `${title} (${n})`, onclick: e => { e.preventDefault(); folded.has(title) ? folded.delete(title) : folded.add(title); localStorage.setItem('folded', JSON.stringify([...folded])); refresh(); } });
+  s.dataset.id = title; return s;
+}
+async function refresh() {
+  let d; try { d = await api('/api/jobs'); } catch (e) { work = null; $('#work').hidden = true; $('#info').textContent = e.code ? e.message : 'Stopped. Run jobpilot in the terminal to start again.'; return; }
+  jobs = d.jobs;
+  if (current && current !== 'all' && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
+  if (current !== fromAddress()) history.pushState(null, '', current ? `#${current}` : location.pathname);
+  const n = s => jobs.filter(j => place(j) === s).length;
+  showWork(d, n('preparing'));
+  $('#info').textContent = `${d.practice ? 'PRACTICE: nothing is sent. ' : d.auto ? 'AUTOMATIC: complete applications are sent by themselves. ' : ''}${d.running ? `Finding and writing with ${{ claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' }[d.engine]}... ` : ''}${n('ready')} ready, ${n('manual')} to apply yourself, ${n('needs_you') + n('needs_jd') + n('your_turn')} need you, ${n('submitted')} applied`;
+  const seen = new Set(), nav = $('nav'), top = nav.scrollTop, focused = $('#list').contains(document.activeElement) && document.activeElement.dataset.id;
+  const all = complete().length ? [el('button', { className: 'go', textContent: `Send all complete (${complete().length})`, onclick: () => { current = 'all'; shown = ''; refresh(); } })] : [];
+  const plain = t => (t || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase(), words = plain($('#find').value).split(/\s+/).filter(Boolean);
+  const hit = (j, title) => { const t = plain([j.title, j.company, j.location, title].join(' ')); return words.every(w => t.includes(w)); };
+  const rows = GROUPS.flatMap(([, title]) => {
+    if (seen.has(title)) return []; seen.add(title);
+    const mine = jobs.filter(j => GROUPS.some(([s, t]) => t === title && s === place(j)) && hit(j, title));
+    return mine.length ? [el('details', { open: words.length > 0 || !folded.has(title) }, head(title, mine.length), ...mine.map(j => { const b = el('button', { onclick: () => { current = j.id; shown = ''; refresh(); } }, el('div', { textContent: j.title }), el('small', { textContent: [j.company, j.score && `${j.score}/100`].filter(Boolean).join(' · ') })); b.dataset.id = j.id; b.setAttribute('aria-current', j.id === current); return b; }))] : [];
+  });
+  $('#list').replaceChildren(...all, ...rows, ...(words.length && !rows.length ? [el('p', { className: 'dim', textContent: 'No job in this list matches.' })] : []));
+  nav.scrollTop = top; if (focused) nav.querySelector(`[data-id="${focused}"]`)?.focus();
+  busy = d.running;
+  $('#new').hidden = !current || busy; $('#stop-auto').hidden = !d.auto;
+  const j = jobs.find(j => j.id === current), key = j ? [j.id, j.status, j.message, j.emailStatus, j.outcome, j.email_to, j.looking].join('|') : current === 'all' ? `all ${complete().map(j => j.id)}` : `start ${busy}`;
+  if (key !== shown) { shown = key; draw(j); } // redraw only on real changes, so typing is never lost
+}
+
+function field(q) {
+  const id = 'q' + Math.random().toString(36).slice(2), hint = q.value ? '' : q.why || (q.required ? 'Needs your answer' : '');
+  const label = el('label', { htmlFor: id, textContent: q.label + (q.required && !/[*✱]\s*$/.test(q.label) ? ' *' : '') });
+  if (hint) label.append(el('span', { className: 'need', textContent: `  ${hint}` }));
+  if (q.type === 'checkbox') { const c = el('input', { type: 'checkbox', id, checked: q.value === 'yes' }); return { key: q.key, get: () => c.checked ? 'yes' : '', node: el('label', { className: 'check' }, c, q.label, el('span', { className: 'need', textContent: q.required ? 'Required, only you can tick this' : '' })) }; }
+  if (q.type === 'checkboxes') { const v = q.value.split('\n'), cs = q.options.map(o => el('input', { type: 'checkbox', value: o, checked: v.includes(o) })); return { key: q.key, get: () => cs.filter(c => c.checked).map(c => c.value).join('\n'), node: el('fieldset', {}, el('legend', { textContent: q.label }), ...cs.map(c => el('label', { className: 'check' }, c, c.value))) }; }
+  let input;
+  if (q.options.length) {
+    input = el('select', { id }, el('option', { value: '', textContent: 'Choose...' }), ...q.options.map(o => el('option', { value: o, textContent: o })));
+    input.value = q.options.find(o => o.toLowerCase() === q.value.toLowerCase()) || '';
+  } else input = el(q.type === 'textarea' ? 'textarea' : 'input', { id, value: q.value });
+  // Answers that can differ per country or employer are only suggested. You decide.
+  const last = q.last && !q.value ? el('div', { className: 'last dim' }, `Last time (${q.last.from}): ${q.last.answer} `, btn('Use this', () => { input.value = q.options.find(o => o.toLowerCase() === q.last.answer.toLowerCase()) || q.last.answer; })) : null;
+  const node = el('div', {}, label, input); if (last) node.append(last);
+  return { key: q.key, get: () => input.value, node };
+}
+
+const NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' };
+const pick = (type, name, value, checked, title, note, disabled = false) => el('label', { className: 'pick' }, el('input', { type, name, value, checked, disabled }), el('span', {}, title, note ? el('small', { textContent: note }) : null));
+const group = (title, ...kids) => el('fieldset', {}, el('legend', { textContent: title }), el('div', { className: 'picks' }, ...kids));
+const complete = () => jobs.filter(j => j.complete);
+function drawAll(m) {
+  const rows = complete().map(j => {
+    const box = el('input', { type: 'checkbox', checked: !j.agreements.length, value: j.id });
+    return { box, node: el('li', {}, el('label', { className: 'pick' }, box, el('span', {}, `${j.company}: ${j.title}`, el('small', { textContent: `${j.score}/100 · sends to ${new URL(j.formUrl).hostname}` }), ...j.agreements.map(a => el('small', { className: 'need', textContent: `You would be agreeing to: ${a}` })))),
+      el('div', { className: 'row' }, btn('Open', () => { current = j.id; shown = ''; return refresh(); }))) };
+  });
+  const go = btn('', async () => {
+    const ids = rows.filter(r => r.box.checked).map(r => Number(r.box.value));
+    if (!ids.length) return toast('Tick at least one job');
+    try { const r = await api('/api/send-all', { ids }); current = null; shown = ''; toast(`Sending ${r.sending}, one at a time.${r.failed.length ? ` Not sent: ${r.failed.join('; ')}` : ''}`); await refresh(); } catch (e) { toast(e.message); }
+  }, 'go');
+  const count = () => { const n = rows.filter(r => r.box.checked).length; go.textContent = `Send ${n} application${n === 1 ? '' : 's'}`; };
+  for (const r of rows) r.box.onchange = count; count();
+  m.replaceChildren(el('h2', { textContent: 'Send all complete applications' }), el('p', { textContent: 'Every required question is answered. Untick any you do not want. Jobs that include an agreement start unticked: tick them if you accept it.' }), el('ul', { className: 'all' }, ...rows.map(r => r.node)), el('div', { className: 'row' }, go));
+}
+$('#stop-auto').onclick = async () => { await api('/api/auto-off', {}); toast('Automatic sending is off'); refresh(); };
+async function drawStart(m) {
+  if (busy) return m.replaceChildren(el('h2', { textContent: 'Working on it' }), el('p', { textContent: 'Applications appear on the left as they are ready. You can review the first ones while the rest are written.' }));
+  let o; try { o = await api('/api/options'); } catch { return m.replaceChildren(el('p', { className: 'dim', textContent: 'Pick a job on the left. To start a new run, press Finish and close, then run jobpilot again.' })); }
+  if (current || busy) return;
+  const form = el('form'), val = n => form.querySelector(`[name=${n}]:checked`)?.value, kinds = () => [...form.querySelectorAll('[name=profile]:checked')].map(c => c.value);
+  const models = el('div'), found = p => `${o.waiting[p].scored} ready to write, ${o.waiting[p].fresh} not scored yet`, limits = [3, 10, 20, 30, 50], many = el('input', { type: 'number', id: 'limit', min: 1, max: 200, step: 1, required: true, value: o.limit });
+  const estimate = el('p', { className: 'dim' }), go = el('button', { className: 'go', textContent: 'Start' }), problem = el('p', { className: 'need' }); problem.setAttribute('role', 'alert');
+  const level = (e, name, title, note) => {
+    const id = `${name}-model`, list = e.models.includes(e[name].model) || !e.models.length ? e.models : [e[name].model, ...e.models];
+    const model = list.length ? el('select', { id, name: id }, ...list.map(v => el('option', { value: v, textContent: v }))) : el('input', { id, name: id, placeholder: 'Your default model' }); model.value = e[name].model;
+    const effort = el('select', { id: `${name}-effort`, name: `${name}-effort` }, ...o.efforts.map(v => el('option', { value: v, textContent: v || 'default' }))); effort.value = e[name].effort;
+    return el('div', {}, el('strong', { textContent: title }), el('div', { className: 'dim', textContent: note }), el('label', { htmlFor: id, textContent: 'Model' }), model, el('label', { htmlFor: `${name}-effort`, textContent: 'Effort' }), effort);
+  };
+  const showModels = () => { const e = o.engines.find(x => x.name === val('engine')); if (e) models.replaceChildren(el('div', { className: 'two' }, level(e, 'light', 'Simple work', 'First look, web lookups'), level(e, 'strong', 'Important work', 'Scoring, resumes, cover letters'))); };
+  const update = () => {
+    const n = Number(many.value) || 1, min = Math.round((val('search') === 'yes' ? 15 : 0) + 5 + Math.ceil(n / 2) * 5.5), time = min < 60 ? `${min} minutes` : `${Math.floor(min / 60)} h ${min % 60} min`;
+    const next = o.switchTo.filter(x => x !== val('engine')).map(x => NAMES[x])[0];
+    estimate.textContent = `Up to ${n} applications, roughly ${time}. ${next ? `If ${NAMES[val('engine')]} hits its limit, ${next} continues.` : ''}`;
+    go.textContent = val('mode') === 'practice' ? 'Start practice run' : val('mode') === 'auto' ? 'Start and send automatically' : 'Start';
+  };
+  form.append(el('h2', { textContent: 'Find new jobs and apply' }),
+    group('Which jobs?', pick('checkbox', 'profile', 'engineering', o.profiles.includes('engineering'), 'Developer', found('engineering')), pick('checkbox', 'profile', 'support', o.profiles.includes('support'), 'Tech support', found('support'))),
+    group('Search?', pick('radio', 'search', 'yes', o.search, 'Search for new jobs', 'About 15 minutes, then the best of all'), pick('radio', 'search', 'no', !o.search, 'Use jobs already found', 'Skips the search')),
+    group('Include US remote jobs?', pick('checkbox', 'usRemote', 'yes', o.usRemote, 'Yes, include them', 'Untick for jobs open to Canada or worldwide only')),
+    group('How many applications?', el('label', { htmlFor: 'limit', textContent: 'Type any number up to 200, or tap one' }), many, ...limits.map(n => btn(String(n), () => { many.value = n; update(); }))),
+    group('Which AI?', ...o.engines.map(e => pick('radio', 'engine', e.name, e.name === o.engine, NAMES[e.name], e.installed ? '' : 'Not installed', !e.installed))),
+    el('details', {}, el('summary', { textContent: 'Models and effort (optional)' }), models),
+    group('Send for real?', pick('radio', 'mode', 'auto', false, 'Automatic', 'Sends every complete one by itself, also those already ready. Leaves you only missing answers, agreements, CAPTCHAs and sites I cannot fill'), pick('radio', 'mode', 'real', !o.practice, 'Ask me first', 'Sends only after you approve'), pick('radio', 'mode', 'practice', o.practice, 'Practice', 'Fills forms, never sends')),
+    estimate, el('div', { className: 'row' }, go), problem);
+  many.oninput = () => update();
+  form.onchange = e => { if (e.target.name === 'engine') showModels(); update(); };
+  form.onsubmit = async e => {
+    e.preventDefault(); problem.textContent = '';
+    if (!kinds().length) { problem.textContent = 'Choose at least one kind of job.'; return; }
+    if (!val('engine')) { problem.textContent = 'Choose an AI.'; return; }
+    const lv = n => ({ model: form.elements[`${n}-model`].value.trim(), effort: form.elements[`${n}-effort`].value });
+    go.disabled = true; go.textContent = 'Starting...';
+    try { await api('/api/start', { engine: val('engine'), light: lv('light'), strong: lv('strong'), profiles: kinds(), limit: Number(many.value), search: val('search') === 'yes', usRemote: val('usRemote') === 'yes', auto: val('mode') === 'auto', practice: val('mode') === 'practice' }); await refresh(); }
+    catch (err) { problem.textContent = err.message; go.disabled = false; update(); }
+  };
+  m.replaceChildren(form); showModels(); update();
+}
+
+function draw(j) {
+  const m = $('main'); m.scrollTop = 0;
+  if (!j) return current === 'all' ? drawAll(m) : drawStart(m);
+  const link = (href, text) => el('a', { href, target: '_blank', rel: 'noreferrer', textContent: text });
+  const out = [el('h2', { textContent: j.title }), el('p', { className: 'dim', textContent: [j.company, j.location, j.posted && `posted ${j.posted}`, `from ${j.source}`].filter(Boolean).join(' · ') }), link(j.url, 'Open the job page')];
+  const hand = byHand(j), message = hand ? (j.message || '').replace(/^You submit this one:[^.]*\.( Open the application page below, your documents are ready\.)?\s*/, '') : j.message;
+  if (message) out.push(el('div', { className: 'msg', textContent: message }));
+  const found = el('input', { type: 'url', placeholder: 'https://...' }); found.setAttribute('aria-label', 'Link to the application page');
+  if (hand) out.push(el('div', { className: 'msg' }, el('strong', { textContent: 'You apply to this one yourself' }), el('p', { textContent: 'I could not find a form I can fill here. Your documents are written, so it takes three steps:' }),
+    el('ol', {}, el('li', {}, link(j.formUrl || j.url, 'Open the application page')), el('li', {}, 'Attach your files. ', btn('Show files in Finder', () => act('show'))), el('li', {}, 'When it is sent, come back and press ', btn('I already applied', () => act('applied')))),
+    el('p', { textContent: 'Does that page lead to a form, for example "Apply without an account"? Paste its address and I will fill it in:' }), el('div', { className: 'row' }, found, btn('Fill this form for me', () => act('link', { url: found.value })))));
+  const others = [];
+  if (j.status === 'submitted') {
+    const s = el('select', { id: 'outcome', onchange: () => act('outcome', { value: s.value }) }, ...[['', 'Applied, no answer yet'], ['Interview', 'Interview'], ['Offer', 'Offer'], ['Rejected', 'Rejected'], ['Withdrawn', 'Withdrawn']].map(([value, textContent]) => el('option', { value, textContent })));
+    s.value = j.outcome || '';
+    out.push(el('div', {}, el('label', { htmlFor: 'outcome', textContent: 'What happened?' }), s));
+  }
+
+  if (j.status === 'needs_jd') { const t = el('textarea', { rows: 12 }); t.setAttribute('aria-label', 'Job description'); out.push(t, el('div', { className: 'row' }, btn('Write my application', () => act('jd', { text: t.value }), 'go'))); }
+  if (j.status === 'needs_you') {
+    if (j.trap) out.push(el('h3', { textContent: 'Hidden instruction for AI in this posting' }), el('pre', { textContent: j.trap }), el('p', { textContent: 'It was ignored. This employer screens for AI-written applications, so read every answer yourself before you approve it.' }));
+    if (j.gap_questions?.length) {
+      const t = el('textarea', { rows: 5, placeholder: 'Where, how long and what you did. Or "skip".' }); t.setAttribute('aria-label', 'Your answers');
+      const r = el('input', { type: 'checkbox', checked: true });
+      out.push(el('h3', { textContent: 'Have you done this?' }), ...j.gap_questions.map(q => el('p', { textContent: q })), t, el('label', { className: 'check' }, r, 'Remember my answer for other jobs'),
+        el('div', { className: 'row' }, btn('Continue', () => act('answer', { text: t.value, trapOk: !!j.trap, remember: r.checked }), 'go')));
+    } else out.push(el('div', { className: 'row' }, btn('Continue anyway', () => act('answer', { trapOk: true }), 'go')));
+  }
+  if (j.gap_block) out.push(el('h3', { textContent: 'Fit' }), el('pre', { textContent: j.gap_block }), el('p', { textContent: j.pivot ? `Angle: ${j.pivot}` : '' }));
+
+  if (j.files.includes('resume.pdf')) {
+    out.push(el('h3', { textContent: `Resume${j.pages ? ` (${j.pages} page${j.pages > 1 ? 's' : ''})` : ''}` }), el('div', { className: 'row' }, btn('Open resume', () => act('show', { file: 'resume.pdf' }))));
+    if (j.files.includes('cover_letter.pdf')) out.push(el('h3', { textContent: 'Cover letter' }), el('div', { className: 'row' }, btn('Open cover letter', () => act('show', { file: 'cover_letter.pdf' }))));
+    else if (j.cover_text) out.push(el('h3', { textContent: 'Cover letter' }), el('pre', { textContent: j.cover_text }), copy(() => j.cover_text));
+    if (!hand) others.push(btn('Show files in Finder', () => act('show')));
+  }
+  const fields = j.questions.map(field);
+  if (fields.length && ['ready', 'manual', 'your_turn', 'unconfirmed'].includes(j.status)) out.push(el('h3', { textContent: 'Answers for the form' }), ...fields.map(f => f.node));
+  if (j.status === 'ready' && j.canSubmit) {
+    out.push(el('div', { className: 'row' }, btn('Approve and submit', () => act('approve', { answers: Object.fromEntries(fields.map(f => [f.key, f.get()])) }), 'go'), el('span', { className: 'dim', textContent: j.captcha ? 'This site needs you at the end (a CAPTCHA or more pages). A window opens with these answers filled in: finish it there and wait for the thank-you page.' : `Sends to ${new URL(j.formUrl).hostname}` })));
+  } else if (j.status === 'unconfirmed') out.push(el('div', { className: 'row' }, ...(j.canSubmit ? [btn('Open it filled in', () => act('reopen', { answers: Object.fromEntries(fields.map(f => [f.key, f.get()])) }), 'go')] : []), link(j.formUrl || j.url, 'Open the application page')));
+
+  if (j.status === 'ready' && j.gap_questions?.length) {
+    const t = el('textarea', { rows: 4, placeholder: 'Where, how long and what you did.' }), r = el('input', { type: 'checkbox', checked: true }); t.setAttribute('aria-label', 'Your experience');
+    out.push(el('h3', { textContent: 'Optional: have you done this?' }), el('p', { className: 'dim', textContent: 'The resume does not claim these. Add your experience only if you have it.' }), ...j.gap_questions.map(q => el('p', { textContent: q })), t, el('label', { className: 'check' }, r, 'Remember my answer for other jobs'),
+      el('div', { className: 'row' }, btn('Add it and write again', () => t.value.trim() ? act('answer', { text: t.value, remember: r.checked }) : toast('Type your experience first'))));
+  }
+  if (j.files.includes('resume.pdf') && !['sent', 'sending', 'unknown'].includes(j.emailStatus) && !['preparing', 'submitting', 'approved'].includes(j.status)) {
+    out.push(el('h3', { textContent: 'Email a recruiter' }), j.looking ? el('p', { textContent: 'Finding the right person and writing the email. This takes a minute or two.' })
+      : el('div', { className: 'row' }, btn(j.contact ? 'Look again' : 'Find a recruiter and write the email', async () => { const p = act('recruiter'); setTimeout(refresh, 300); await p; }), el('span', { className: 'dim', textContent: 'Nothing is sent until you press Send' })));
+  }
+  if (j.email_to) {
+    const s = el('input', { value: j.email_subject || '' }), b = el('textarea', { rows: 10, value: j.email_body || '' }); s.setAttribute('aria-label', 'Subject'); b.setAttribute('aria-label', 'Message');
+    out.push(el('h3', { textContent: `Email to ${j.email_to}` }), j.contact ? el('p', {}, `${j.contact.name}, ${j.contact.title}. ${j.contact.checked ? 'Address checked.' : 'This address could not be confirmed, so it may bounce.'} `, j.contact.linkedin ? link(j.contact.linkedin, 'LinkedIn') : null) : null, s, b, el('div', { className: 'row' }, j.emailStatus === 'sent' ? el('span', { textContent: 'Email sent' }) : j.emailStatus === 'unknown' ? el('span', { textContent: 'No answer from n8n. Check your Sent folder before sending again.' }) : btn('Send email with resume', () => act('email', { subject: s.value, body: b.value }), 'go'), copy(() => b.value)));
+  }
+  if (j.note || j.handoff) out.push(el('details', {}, el('summary', { textContent: 'Company note and interview handoff' }), el('pre', { textContent: `${j.note || ''}\n\n${j.handoff || ''}` })));
+  if (!['submitted', 'submitting', 'approved', 'preparing'].includes(j.status)) others.push(...(hand ? [] : [btn('I already applied', () => act('applied'))]), btn('Skip this job', () => act('skip')));
+  if (['failed', 'ready'].includes(j.status)) others.push(btn('Write it again', () => act('retry')));
+  out.push(el('div', { className: 'row' }, ...others));
+  m.replaceChildren(...out.filter(Boolean));
+}
+$('#new').onclick = () => { current = null; refresh(); };
+$('form.link').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('input'); try { await api('/api/link', { url: i.value }); i.value = ''; toast('Saved. It is picked up on the next run.'); } catch (err) { toast(err.message); } };
+$('#sheet').onclick = async () => { try { await api('/api/sheet', {}); } catch (e) { toast(e.message); } };
+$('#finish').onclick = async () => { try { await api('/api/finish', {}); } catch (e) { if (e.code !== 409) return toast(e.message); if (confirm(`${e.message}. Close anyway?`)) await api('/api/finish', { force: true }); } $('#info').textContent = 'Closed. You can close this tab.'; };
+addEventListener('popstate', () => { current = fromAddress(); shown = ''; refresh(); });
+refresh().then(() => $('#list [aria-current=true]')?.scrollIntoView({ block: 'center' })); setInterval(refresh, 3000);
+</script>
+</html>

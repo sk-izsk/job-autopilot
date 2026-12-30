@@ -1,0 +1,10 @@
+node_modules
+.cache
+.n8n
+data
+inbox
+my-answers.md
+.env
+config.json
+.DS_Store
+*.log
