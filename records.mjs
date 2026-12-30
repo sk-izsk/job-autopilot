@@ -8,12 +8,15 @@ export const SHEET = join(DATA, 'Applications.csv');
 export const OUTCOMES = ['', 'Interview', 'Offer', 'Rejected', 'Withdrawn'];
 export const localDay = (iso, plus = 0) => { const d = new Date(iso); d.setDate(d.getDate() + plus); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 // Company and job names come from the web: a leading = + - @ would run as a formula in Excel.
-const cell = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
+const plain = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return /^[=+\-@]/.test(s) ? `'${s}` : s; };
+const cell = v => `"${plain(v).replaceAll('"', '""')}"`;
+/** Writes the file and returns the same list with tabs, which is what a spreadsheet takes from the clipboard. */
 export function writeSheet() {
   const rows = db.prepare('SELECT * FROM jobs WHERE applied_at IS NOT NULL ORDER BY applied_at DESC').all().map(j => [
     j.company, j.title, j.outcome || 'Applied', localDay(j.applied_at), j.outcome ? '' : localDay(j.applied_at, 7), j.score, j.location, j.source, j.email_status === 'sent' ? 'Yes' : '', j.url]);
   const all = [['Company', 'Role', 'Status', 'Date applied', 'Follow up on', 'Score', 'Location', 'Found in', 'Recruiter emailed', 'Link'], ...rows];
   writeFileSync(SHEET, `\uFEFF${all.map(r => r.map(cell).join(',')).join('\r\n')}\r\n`); // the BOM keeps é readable in Excel
+  return all.map(r => r.map(v => plain(v).replace(/^"/, "'\"")).join('\t')).join('\n');
 }
 
 // ---------- form answers ----------

@@ -1,7 +1,7 @@
 // Step 3: run your zsk-jd skill for each good job and build the PDFs, answers and email draft.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ask, config, DATA, db, getJob, LimitError, list, log, obj, path, pool, readIf, ROOT, run, str, strOrNull, update, progress } from './lib.mjs';
+import { ask, config, DATA, db, getJob, LimitError, list, log, obj, path, pool, readIf, ROOT, run, str, strOrNull, update, progress, notice } from './lib.mjs';
 import { findDirect } from './find.mjs';
 import { fileKind, hasPages, isAccountSite, isManualSite, readForm, asksCaptcha } from './form.mjs';
 import { answersFor, leaked, recallAnswers, voluntary } from './records.mjs';
@@ -249,8 +249,8 @@ export async function prepareAll() {
   await offerAgain();
   const good = waiting().filter(j => config.profiles.includes(j.profile)), jobs = await fillableFirst(good, config.maxJobs);
   // The number you asked for is a maximum: nothing below your lowest score is written just to reach it.
-  const unused = config.maxJobs - jobs.length, summary = !unused ? `${jobs.length} applications picked, the number you asked for.` : `${jobs.length} applications picked. ${unused} of ${config.maxJobs} places left unused: ${good.length <= jobs.length ? `no other waiting job scores ${config.minScore} or more.` : `the other ${good.length - jobs.length} jobs that score ${config.minScore} or more have no form I can fill.`}`;
-  log(summary); writeFileSync(LAST, summary);
+  const unused = config.maxJobs - jobs.length, summary = !unused ? `${jobs.length} applications picked, the number you asked for.` : `${jobs.length} applications picked. ${unused} of ${config.maxJobs} places left unused: ${good.length <= jobs.length ? `no other waiting job scores ${config.minScore} or more.` : `the other ${good.length - jobs.length} jobs that score ${config.minScore} or more were not picked: no form I can fill, or not checked yet.`}`;
+  log(summary); writeFileSync(LAST, summary); notice(summary);
   log(`Preparing ${jobs.length} applications...`);
   let stopped = null, done = 0;
   progress('Writing applications', 0, jobs.length, 30, 100);

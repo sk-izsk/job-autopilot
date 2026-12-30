@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 export const ROOT = import.meta.dirname;
 export const DATA = process.env.AUTOPILOT_DATA || join(ROOT, 'data');
+// A test copy has its own inbox, so it never takes the links you pasted.
+export const INBOX = join(process.env.AUTOPILOT_DATA || ROOT, 'inbox');
 mkdirSync(DATA, { recursive: true });
 export const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
 export const path = name => resolve(ROOT, config.paths[name].replace(/^~/, homedir()));
@@ -36,6 +38,15 @@ if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'outcome')
 // The day a job entered your list, which can be later than the day a search found it.
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'listed_at')) db.exec('ALTER TABLE jobs ADD COLUMN listed_at TEXT');
 
+// Everything the page should tell you, kept until you clear it, and the links you pasted that led to a job under another address.
+db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT DEFAULT CURRENT_TIMESTAMP, text TEXT, job_id INTEGER, seen INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS links(url TEXT PRIMARY KEY, job_id INTEGER)`);
+export function notice(text, jobId = null) {
+  db.prepare('INSERT INTO notices(text, job_id) VALUES(?,?)').run(String(text).slice(0, 500), jobId);
+  db.exec('DELETE FROM notices WHERE id <= (SELECT max(id) FROM notices) - 200');
+}
+export const notices = () => db.prepare('SELECT id, at, text, job_id, seen FROM notices ORDER BY id DESC').all();
+
 // What every AI call used. "input" is new text, "cached" is text the AI had already read, "output" includes its thinking.
 db.exec(`CREATE TABLE IF NOT EXISTS usage(at TEXT DEFAULT CURRENT_TIMESTAMP, step TEXT, engine TEXT, model TEXT, input INTEGER, cached INTEGER, output INTEGER, cost REAL)`);
 /** Token use of the last `days` days, today included: by step and model, and by day. */
@@ -48,6 +59,9 @@ export function usage(days = 1) {
 export function canonicalUrl(raw) {
   const u = new URL(raw);
   if (!/^https?:$/.test(u.protocol)) throw new Error('not a web link');
+  // LinkedIn keeps the open job of a search in the address.
+  const open = /(^|\.)linkedin\.com$/.test(u.hostname) && /^\d+$/.exec(u.searchParams.get('currentJobId') || '')?.[0];
+  if (open) return `https://www.linkedin.com/jobs/view/${open}`;
   const keep = [...u.searchParams].filter(([k]) => /^(gh_jid|id|jobid|job_id|jid|jk|poster)$/i.test(k));
   u.search = new URLSearchParams(keep).toString();
   u.hash = '';
@@ -65,6 +79,15 @@ export function addJob(j) {
     j.location || '', j.posted || '', j.description || '', j.score ?? null, j.tier ?? null, j.verdict ?? null, j.reason ?? null, j.verdict ? 'ranked' : 'new');
   return r.changes === 1;
 }
+const linkedInId = url => /linkedin\.com\/jobs\/view\/(?:[^/?]*-)?(\d{6,})$/.exec(url)?.[1];
+/** The job a link leads to, if it is already known. LinkedIn has several addresses for one job, and a job can move to the employer's own page. */
+export function jobByLink(raw) {
+  const url = canonicalUrl(raw), id = linkedInId(url);
+  return db.prepare('SELECT * FROM jobs WHERE url=? OR id=(SELECT job_id FROM links WHERE url=?)').get(url, url)
+    ?? (id && db.prepare("SELECT * FROM jobs WHERE url LIKE '%linkedin.com/jobs/view/%' || ?").all(id).find(j => linkedInId(j.url) === id));
+}
+/** Remembers the old address when a job moves to a better one. */
+export const keepLink = (url, id) => db.prepare('INSERT OR REPLACE INTO links(url, job_id) VALUES(?,?)').run(canonicalUrl(url), id);
 export function update(id, fields) {
   const k = Object.keys(fields);
   db.prepare(`UPDATE jobs SET ${k.map(x => `${x}=?`).join(',')} WHERE id=?`).run(...Object.values(fields), id);
@@ -154,6 +177,7 @@ export function useChoices(c) {
   if (c.apify !== undefined) config.useApify = c.apify;
   if (Number.isInteger(c.apifyToken) && c.apifyToken >= 1 && c.apifyToken <= 3) config.apifyToken = c.apifyToken;
   if (c.usRemote !== undefined) config.usRemote = c.usRemote;
+  if (c.sheetUrl !== undefined) config.sheetUrl = c.sheetUrl;
   spent.clear(); failed.clear();
 }
 export function saveChoices(c) {

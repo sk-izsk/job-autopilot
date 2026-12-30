@@ -115,7 +115,7 @@ Gender, ethnicity, veteran, disability and similar questions are answered by the
 
 ## Your applications list
 
-**Open spreadsheet** on the page opens `data/Applications.csv`, with the status and a follow-up date 7 days after you applied. The file is rewritten on every change, so don't edit it. Set Interview, Offer, Rejected or Withdrawn on the page, under "What happened?". A job with one of these is never offered for re-apply.
+**Google Sheet** on the page copies your applications, with the status and a follow-up date 7 days after you applied, and opens a new Google Sheet. Press ⌘V to paste. Put the link of that sheet in Settings and the button opens the same one every time. The same list is always in `data/Applications.csv`, which is rewritten on every change, so don't edit it. Set Interview, Offer, Rejected or Withdrawn on the page, under "What happened?". A job with one of these is never offered for re-apply.
 
 ## Remembered answers
 

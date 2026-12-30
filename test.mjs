@@ -192,6 +192,24 @@ test('daily limit counts a whole application system, and resets the next day', (
   assert.throws(() => takeSlot('https://job-boards.greenhouse.io/b'), /daily limit/); takeSlot('https://jobs.lever.co/a');
   db.exec("UPDATE sends SET at=datetime('now','-1 day')"); takeSlot('https://job-boards.greenhouse.io/b');
 });
+test('a pasted link of a known job is only reported, a new one is saved once', async () => {
+  const { addLinks, checkSettings } = await import('./server.mjs'), { jobByLink, keepLink, notices } = await import('./lib.mjs');
+  const file = join(mkdtempSync(join(tmpdir(), 'inbox-')), 'links.txt');
+  try {
+    addJob({ url: 'https://ca.linkedin.com/jobs/view/web-developer-at-known-co-4412345678', title: 'Web developer', company: 'Known Co', source: 'google', score: 41, verdict: 'Skip' });
+    addJob({ url: 'https://known.example/jobs/2', title: 'Second', company: 'Known Co', source: 'google' });
+    const known = jobByLink('https://www.linkedin.com/jobs/view/4412345678/?trk=x');
+    assert.equal(known?.company, 'Known Co'); assert.equal(jobByLink('https://www.linkedin.com/jobs/search/?currentJobId=4412345678&f=1')?.id, known.id);
+    assert.equal(jobByLink('https://www.linkedin.com/jobs/view/412345678'), undefined, 'a shorter number is another job');
+    const r = addLinks(['https://www.linkedin.com/jobs/view/4412345678', 'https://known.example/jobs/2', 'https://fresh.example/a', 'https://fresh.example/a?utm_source=x'], file);
+    assert.equal(readFileSync(file, 'utf8'), 'https://fresh.example/a\n');
+    assert.equal(r.added, 1); assert.equal(r.known.length, 3); assert.match(r.known[0].text, /Scored 41, below/); assert.match(r.known[1].text, /goes first/); assert.match(r.known[2].text, /Already saved/);
+    assert.equal(jobByLink('https://known.example/jobs/2').source, 'inbox'); assert.equal(notices()[0].text, r.known[2].text);
+    keepLink('https://old.example/9', known.id); assert.equal(jobByLink('https://old.example/9').id, known.id, 'a job that moved is still found');
+  } finally { db.prepare("DELETE FROM jobs WHERE company='Known Co'").run(); }
+  assert.equal(checkSettings({ sheetUrl: 'https://docs.google.com/spreadsheets/d/a_B-1/edit?gid=0#gid=0' }).sheetUrl, 'https://docs.google.com/spreadsheets/d/a_B-1/edit');
+  assert.throws(() => checkSettings({ sheetUrl: 'https://evil.example/spreadsheets/d/1' }), /Google Sheet/); assert.equal(checkSettings({ sheetUrl: '' }).sheetUrl, '');
+});
 test('spreadsheet cannot run formulas from job titles', () => {
   addJob({ url: 'https://evil.com/1', title: '=HYPERLINK("http://x")', company: 'Évil, "Inc"', source: 't' });
   db.prepare("UPDATE jobs SET applied_at='2026-12-01T17:00:00Z' WHERE url='https://evil.com/1'").run(); writeSheet();
@@ -568,6 +586,8 @@ test('whole path: gap question, documents, review page, approve', async () => {
   await until('submitted'); assert.equal(received.length, n + 1);
   assert.ok(received.at(-1).includes('filename="Zeeshan_Resume_Fake_Co.pdf"'));
   assert.match(readFileSync(SHEET, 'utf8'), /"Fake Co","Engineer","Applied"/);
+  const told = async b => (await (await post('/api/notices', b)).json()).notices;
+  assert.ok((await told({ text: 'hello' })).some(m => m.job_id === id && !m.seen), 'the result of an application is kept'); assert.ok((await told({})).every(m => m.seen)); assert.equal((await told({ clear: true })).length, 0);
   assert.equal(db.prepare("SELECT count(*) n FROM sends WHERE site LIKE '%0.1'").get().n, 1, 'counted once');
   await post(`/api/jobs/${id}/outcome`, { value: 'Rejected' }); assert.match(readFileSync(SHEET, 'utf8'), /"Fake Co","Engineer","Rejected"/);
   update(id, { applied_at: new Date(Date.now() - 8 * 864e5).toISOString() });

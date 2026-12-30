@@ -46,6 +46,9 @@ label.check { display: flex; gap: 8px; font-weight: 400; align-items: start; }
 pre { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 form.link { display: flex; gap: 6px; align-items: start; } form.link textarea { min-height: 0; max-height: 160px; resize: none; field-sizing: content; overflow-wrap: anywhere; } 
+#notices { position: fixed; inset: 0 0 0 auto; width: min(420px, 100vw); height: 100vh; margin: 0; padding: 8px 20px 40px; overflow: auto; border: 0; border-left: 1px solid var(--line); background: var(--bg); color: var(--text); box-shadow: 0 0 40px #0004; }
+#notices .row { position: sticky; top: -8px; margin: 0; padding: 12px 0; background: var(--bg); } #notices h2 { flex: 1; } #notices ul { list-style: none; margin: 0; padding: 0; } #notices li { padding: 10px 0 10px 12px; border-left: 3px solid transparent; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } #notices li.unread { border-left-color: var(--go); } #notices small { display: block; color: var(--dim); } #notices li button { margin-top: 6px; }
+#bell.unread { border-color: var(--go); font-weight: 600; }
 #toast { position: fixed; right: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; max-width: 420px; } #toast:empty { display: none; }
 @media (max-width: 800px) { body { grid-template: auto 38vh 1fr / 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
 .last { margin-top: 6px; } .last button { padding: 3px 10px; }
@@ -74,11 +77,13 @@ main [aria-pressed=true] { border-color: var(--go); box-shadow: inset 0 0 0 1px 
   <button id="new" hidden>Home</button>
   <button id="settings">Settings</button>
   <button id="usage">Token use</button>
-  <button id="sheet">Spreadsheet</button>
+  <button id="sheet">Google Sheet</button>
+  <button id="bell" popovertarget="notices">Notifications</button>
   <button id="finish">Finish and close</button>
   <div id="work" hidden><div><span><strong id="pct"></strong> <span id="step"></span></span><span id="time" class="dim"></span></div><progress aria-labelledby="step"></progress></div>
 </header>
 <nav aria-label="Jobs"><div id="top"><input type="search" id="find" placeholder="Search all days" aria-label="Search all days"><div class="day"><input type="date" id="day" aria-label="Show jobs added on"><button type="button" id="any-day">All days</button></div></div><div id="list"></div></nav><main><p class="dim">Pick a job on the left.</p></main>
+<aside id="notices" popover aria-label="Notifications"><div class="row"><h2>Notifications</h2><button type="button" id="clear">Clear all</button><button type="button" popovertarget="notices">Close</button></div><ul></ul></aside>
 <div id="toast" role="alert"></div>
 <script>
 const TOKEN = '__TOKEN__', $ = s => document.querySelector(s);
@@ -90,14 +95,15 @@ const byHand = j => j.status === 'manual' || (j.status === 'ready' && !j.canSubm
 const fromAddress = () => { const h = location.hash.slice(1); return ['all', 'usage', 'settings'].includes(h) ? h : Number(h) || null; };
 let jobs = [], current = fromAddress(), shown = '', timer;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
-function toast(t) { $('#toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('#toast').textContent = '', 7000); }
+// Every message also stays in the drawer, unless it only confirms a click or the program already kept it.
+function toast(t, keep = true) { if (keep) api('/api/notices', { text: t }).catch(() => {}); $('#toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('#toast').textContent = '', 7000); }
 async function api(path, body) {
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-token': TOKEN, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const d = await r.json(); if (!r.ok) throw Object.assign(new Error(d.error), { code: r.status }); return d;
 }
 async function act(name, body = {}) { try { await api(`/api/jobs/${current}/${name}`, body); shown = ''; } catch (e) { toast(e.message); } await refresh(); }
 const btn = (text, fn, cls = '') => el('button', { type: 'button', textContent: text, className: cls, onclick: async e => { e.target.disabled = true; try { await fn(); } finally { e.target.disabled = false; } } });
-const copy = get => btn('Copy', async () => { await navigator.clipboard.writeText(get()); toast('Copied'); });
+const copy = get => btn('Copy', async () => { await navigator.clipboard.writeText(get()); toast('Copied', false); });
 
 const mins = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 let work = null, busy = false;
@@ -131,9 +137,22 @@ const onDay = j => day === '' || !j.day || j.day === (day ?? today()) || NOW.inc
 $('#day').onchange = e => { day = e.target.value || null; $('nav').scrollTop = 0; refresh(); };
 $('#any-day').onclick = () => { day = day === '' ? null : ''; $('nav').scrollTop = 0; refresh(); };
 const dayName = d => new Date(`${d}T12:00`).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+let newest = null, listed = '';
+function showNotices(all = []) {
+  const box = $('#notices'), open = box.matches(':popover-open'), unread = all.filter(n => !n.seen).length;
+  $('#bell').textContent = unread ? `Notifications (${unread})` : 'Notifications'; $('#bell').classList.toggle('unread', unread > 0);
+  if (newest !== null && all[0]?.id > newest && !open && !$('#toast').textContent) toast(all[0].text, false);
+  newest = all[0]?.id ?? 0;
+  const key = all.map(n => n.id).join(); if (key === listed) return; listed = key;
+  $('#clear').hidden = !all.length;
+  $('#notices ul').replaceChildren(...(all.length ? all.map(n => el('li', { className: n.seen ? '' : 'unread' }, el('small', { textContent: new Date(`${n.at.replace(' ', 'T')}Z`).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }), n.text, jobs.some(j => j.id === n.job_id) ? el('div', {}, btn('Open the job', () => { box.hidePopover(); return go(n.job_id); })) : null)) : [el('li', { className: 'dim', textContent: 'Nothing yet. Alerts from searches and applications stay here.' })]));
+}
+// Seen once you close the drawer, so the new ones stay marked while you read.
+$('#notices').addEventListener('toggle', async e => { if (e.newState === 'closed') { await api('/api/notices', {}).catch(() => {}); listed = ''; refresh(); } });
+$('#clear').onclick = async () => { await api('/api/notices', { clear: true }); refresh(); };
 async function refresh() {
   let d; try { d = await api('/api/jobs'); } catch (e) { work = null; $('#work').hidden = true; $('#info').textContent = e.code ? e.message : 'Stopped. Run jobpilot in the terminal to start again.'; return; }
-  jobs = d.jobs;
+  jobs = d.jobs; showNotices(d.notices);
   if (current && !['all', 'usage', 'settings'].includes(current) && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
   if (current !== fromAddress()) history.pushState(null, '', current ? `#${current}` : location.pathname);
   if (document.activeElement !== $('#day')) $('#day').value = day ?? today();
@@ -200,14 +219,14 @@ function drawAll(m) {
   });
   const go = btn('', async () => {
     const ids = rows.filter(r => r.box.checked).map(r => Number(r.box.value));
-    if (!ids.length) return toast('Tick at least one job');
+    if (!ids.length) return toast('Tick at least one job', false);
     try { const r = await api('/api/send-all', { ids }); current = null; shown = ''; toast(`Sending ${r.sending}. A window that needs you stays open.${r.failed.length ? ` Not sent: ${r.failed.join('; ')}` : ''}`); await refresh(); } catch (e) { toast(e.message); }
   }, 'go');
   const count = () => { const n = rows.filter(r => r.box.checked).length; go.textContent = `Send ${n} application${n === 1 ? '' : 's'}`; };
   for (const r of rows) r.box.onchange = count; count();
   m.replaceChildren(el('h2', { textContent: 'Send all complete applications' }), el('p', { textContent: 'Every required question is answered. Untick any you do not want. Jobs that include an agreement start unticked: tick them if you accept it.' }), el('ul', { className: 'all' }, ...rows.map(r => r.node)), el('div', { className: 'row' }, go));
 }
-$('#stop-auto').onclick = async () => { await api('/api/auto-off', {}); toast('Automatic sending is off'); refresh(); };
+$('#stop-auto').onclick = async () => { await api('/api/auto-off', {}); toast('Automatic sending is off', false); refresh(); };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, stopped = m => m.replaceChildren(el('p', { className: 'dim', textContent: 'This page is newer than the program. Press Finish and close, then run jobpilot again.' }));
 const enough = o => o.scored.filter(j => o.profiles.includes(j.profile) && j.score >= (j.own ?? o.minScore) && (!j.us || o.usRemote)).length;
 const go = page => { current = page; shown = ''; return refresh(); };
@@ -278,10 +297,11 @@ async function drawSettings(m) {
   const save = async change => { state.className = 'dim'; state.textContent = 'Saving...'; try { o = await api('/api/settings', change); state.textContent = 'Saved'; count(); return true; } catch (e) { state.className = 'need'; state.textContent = `Not saved: ${e.message}`; toast(e.message); } };
   const number = (key, label, min, max, quick) => { const i = el('input', { type: 'number', min, max, value: o[key], onchange: () => save({ [key]: i.value === '' ? null : Number(i.value) }) }); i.setAttribute('aria-label', label); const all = quick.map(n => btn(String(n), () => { i.value = n; mark(); return save({ [key]: n }); })), mark = () => all.forEach((b, k) => b.setAttribute('aria-pressed', Number(i.value) === quick[k])); i.oninput = mark; mark(); return [i, ...all]; };
   // Changes already save by themselves. This sends the whole page once more, so a value that was refused is noticed.
-  const all = () => { const n = l => { const v = m.querySelector(`[aria-label="${l}"][type=number]`).value; return v === '' ? null : Number(v); }; return { profiles: [...m.querySelectorAll('[name=profile]:checked')].map(c => c.value), usRemote: m.querySelector('[name=usRemote]').checked, send: m.querySelector('[name=send]:checked').value, limit: n('Applications per run'), minScore: n('Lowest score'), simple: o.simple, advanced: o.advanced, steps: o.steps }; };
-  const saveAll = btn('Save', async () => { if (await save(all())) toast('✓ Settings saved. The next run uses them.'); }, 'go');
+  const all = () => { const n = l => { const v = m.querySelector(`[aria-label="${l}"][type=number]`).value; return v === '' ? null : Number(v); }; return { profiles: [...m.querySelectorAll('[name=profile]:checked')].map(c => c.value), usRemote: m.querySelector('[name=usRemote]').checked, sheetUrl: sheet.value, send: m.querySelector('[name=send]:checked').value, limit: n('Applications per run'), minScore: n('Lowest score'), simple: o.simple, advanced: o.advanced, steps: o.steps }; };
+  const saveAll = btn('Save', async () => { if (await save(all())) toast('✓ Settings saved. The next run uses them.', false); }, 'go');
   const kind = (value, title) => { const p = pick('checkbox', 'profile', value, o.profiles.includes(value), title); p.onchange = () => save({ profiles: [...m.querySelectorAll('[name=profile]:checked')].map(c => c.value) }); return p; };
   const us = pick('checkbox', 'usRemote', 'yes', o.usRemote, 'Include them'); us.onchange = e => save({ usRemote: e.target.checked });
+  const sheet = el('input', { type: 'url', placeholder: 'https://docs.google.com/spreadsheets/d/...', value: o.sheetUrl || '', onchange: () => save({ sheetUrl: sheet.value }) }); sheet.setAttribute('aria-label', 'Link to your Google Sheet');
   const send = (value, title, note) => { const p = pick('radio', 'send', value, o.send === value, title, note); p.onchange = () => save({ send: value }); return p; };
   const step = task => {
     const now = () => o.steps[task], put = change => save({ steps: { [task]: { ...now(), ...change } } }), name = o.stepNames[task], back = el('div'), title = el('summary');
@@ -305,7 +325,7 @@ async function drawSettings(m) {
   m.replaceChildren(el('div', { className: 'set' }, el('header', {}, el('h2', { textContent: 'Settings' }), el('div', { className: 'saving' }, state, saveAll)),
     card('Jobs', 'What to look for and what is worth applying to', opt('Kind of job', '', kind('engineering', 'Developer'), kind('support', 'Tech support')), opt('US remote jobs', 'Untick for Canada or worldwide only', us), opt('Applications per run', 'Fewer when not enough jobs are worth it', ...number('limit', 'Applications per run', 1, 200, [10, 20, 30, 50])), opt('Lowest score', '0 to 100. Jobs below this are never written', ...number('minScore', 'Lowest score', 0, 100, [50, 60, 70, 80]), waiting)),
     card('Sending', 'What happens when an application is ready', opt('When complete', '', el('div', { className: 'stack picks' }, send('ask', 'Ask me first', 'Sends only after you approve'), send('auto', 'Automatic', 'Sends every complete one by itself during a run, also those already ready. Leaves you missing answers, agreements and CAPTCHAs'), send('practice', 'Practice', 'Fills forms, never sends')))),
-    ai, apify));
+    ai, apify, card('Google Sheet', 'The Google Sheet button copies your applications and opens this sheet, so you only paste', opt('Link to your sheet', 'Leave empty to start a new sheet each time', sheet))));
   drawApify(apify);
 }
 async function drawApify(c) {
@@ -331,6 +351,7 @@ let span = 1;
 const num = n => n == null ? '?' : n >= 999_500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n), sum = r => (r.input || 0) + (r.cached || 0) + (r.output || 0);
 async function drawUsage(m) {
   let u; try { u = await api(`/api/usage?days=${span}`); } catch (e) { return toast(e.message); }
+  const set = u.steps.length ? null : await api('/api/settings').catch(() => null);
   if (current !== 'usage') return;
   const total = u.steps.reduce((n, r) => n + sum(r), 0), paid = u.steps.reduce((n, r) => n + (r.cost || 0), 0), money = r => r.cost == null ? '-' : `$${r.cost.toFixed(2)} (${Math.round(r.cost / (paid || 1) * 100)}%)`;
   const table = (name, heads, rows) => el('div', { className: 'wide' }, el('table', {}, el('caption', { textContent: name }), el('thead', {}, el('tr', {}, ...heads.map(h => { const c = el('th', { textContent: h }); c.scope = 'col'; return c; }))), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', { textContent: c })))))));
@@ -342,7 +363,8 @@ async function drawUsage(m) {
       ...(span > 1 ? [table('By day', ['Day', ...heads], u.days.map(r => [dayName(r.day), ...cells(r)]))] : []),
       el('p', { className: 'dim', textContent: 'Re-read is text the AI kept from an earlier request, which is cheaper. Written includes its thinking. API price is what Claude reports the same work would cost without a subscription: you are not charged it, but it shows best which step is heavy.' }),
       ...(lost ? [el('p', { className: 'dim', textContent: `${lost} call${lost > 1 ? 's' : ''} did not report tokens, usually because of an error or a limit.` })] : [])]
-      : [el('p', { className: 'dim', textContent: 'No AI calls recorded in this time. Counting started when this page was added.' })]));
+      : [el('div', { className: 'msg' }, el('strong', { textContent: 'No AI calls counted in this time' }), el('p', { textContent: 'Every call is counted from your next run on. Runs from before this page existed were not recorded.' })),
+        ...(set?.stepNames ? [table('What each step will use', ['Step', 'AI', 'Usual share of a run'], Object.entries(set.stepNames).map(([t, name]) => { const a = set.advanced ? set.steps[t] : set.simple; return [name, `${NAMES[a.engine]}${a.model ? `, ${a.model}` : ''}`, SHARE[t] ? `about ${SHARE[t][0]}%` : '']; }))] : [])]));
   if (focused) [...m.querySelectorAll('button')].find(b => b.textContent === focused)?.focus();
 }
 $('#usage').onclick = () => { current = current === 'usage' ? null : 'usage'; shown = ''; refresh(); };
@@ -392,7 +414,7 @@ function draw(j) {
   if (j.status === 'ready' && j.gap_questions?.length) {
     const e = experience(j);
     out.push(el('h3', { textContent: 'Optional: have you done this?' }), el('p', { className: 'dim', textContent: 'I looked in your resume and your zsk-jd bank and did not find these, so the resume does not claim them. Add your experience only if you have it.' }), ...e.nodes,
-      el('div', { className: 'row' }, btn('Add it and write again', () => e.any() ? act('answer', { text: e.text(), remember: e.remember() }) : toast('Type your experience first'))));
+      el('div', { className: 'row' }, btn('Add it and write again', () => e.any() ? act('answer', { text: e.text(), remember: e.remember() }) : toast('Type your experience first', false))));
   }
   if (j.files.includes('resume.pdf') && !['sent', 'sending', 'unknown'].includes(j.emailStatus) && !['preparing', 'submitting', 'approved'].includes(j.status)) {
     out.push(el('h3', { textContent: 'Email a recruiter' }), j.looking ? el('p', { textContent: 'Finding the right person and writing the email. This takes a minute or two.' })
@@ -409,9 +431,9 @@ function draw(j) {
   m.replaceChildren(...out.filter(Boolean));
 }
 $('#new').onclick = () => { current = null; refresh(); };
-$('form.link').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('textarea'); try { const { added, bad } = await api('/api/link', { urls: i.value }); i.value = bad.join('\n'); toast(`${plural(added, 'link')} saved for the next run.${bad.length ? ` Still in the box, because these are not full links: ${bad.join(', ')}` : ''}`); } catch (err) { toast(err.message); } };
+$('form.link').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('textarea'); try { const { added, bad, known } = await api('/api/link', { urls: i.value }); i.value = bad.join('\n'); toast(`${added || !known.length ? `${plural(added, 'link')} saved for the next run. ` : ''}${known.length === 1 ? known[0].text : known.length ? `${known.length} links were already known, so nothing was done again. See Notifications.` : ''}${bad.length ? ` Still in the box, because these are not full links: ${bad.join(', ')}` : ''}`, false); refresh(); } catch (err) { toast(err.message); } };
 $('form.link textarea').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } };
-$('#sheet').onclick = async () => { try { await api('/api/sheet', {}); } catch (e) { toast(e.message); } };
+$('#sheet').onclick = async () => { try { const { again } = await api('/api/sheet', {}); toast(again ? 'Your Google Sheet is open. Click cell A1 and press ⌘V to update it.' : 'A new Google Sheet is open. Press ⌘V to paste your applications. To reuse that sheet, put its link in Settings.', false); } catch (e) { toast(e.message); } };
 $('#finish').onclick = async () => { try { await api('/api/finish', {}); } catch (e) { if (e.code !== 409) return toast(e.message); if (confirm(`${e.message}. Close anyway?`)) await api('/api/finish', { force: true }); } $('#info').textContent = 'Closed. You can close this tab.'; };
 addEventListener('popstate', () => { current = fromAddress(); shown = ''; refresh(); });
 refresh().then(() => $('#list [aria-current=true]')?.scrollIntoView({ block: 'center' })); setInterval(refresh, 3000);

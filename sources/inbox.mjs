@@ -2,10 +2,10 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { path, ROOT } from '../lib.mjs';
+import { INBOX, path } from '../lib.mjs';
 
 export async function collect() {
-  const dir = join(ROOT, 'inbox'), done = join(dir, 'done');
+  const dir = INBOX, done = join(dir, 'done');
   mkdirSync(done, { recursive: true });
   const { planLinkedInImport, linkedInOffers } = await import(pathToFileURL(join(path('careerOps'), 'lib/linkedin-import.mjs')));
   const jobs = [];

@@ -5,7 +5,7 @@ import { isManualSite } from './form.mjs';
 import { findDirect } from './find.mjs';
 import { allowed, cutoff } from './prepare.mjs';
 import { searched } from './collect.mjs';
-import { ask, canonicalUrl, config, db, LimitError, list, log, obj, path, pool, profileOf, progress, readIf, run, str, update } from './lib.mjs';
+import { ask, canonicalUrl, config, db, keepLink, LimitError, list, log, obj, path, pool, profileOf, progress, readIf, run, str, update } from './lib.mjs';
 
 const RESUMES = { engineering: ['base_resume.tex'], pm: ['base_resume.tex', 'resumes/pm/mode-pm.md'], support: ['resumes/support/base_resume.tex'], store: ['resumes/store/base_resume.tex'] };
 
@@ -83,6 +83,7 @@ export async function rank() {
       const p = await readPosting(j).catch(async e => {
         const direct = await findDirect(j, async url => ({ ...await readPosting({ url }), url }));
         if (!direct) throw e;
+        keepLink(j.url, j.id);
         db.prepare('UPDATE OR IGNORE jobs SET url=? WHERE id=?').run(canonicalUrl(direct.url), j.id);
         return direct;
       });

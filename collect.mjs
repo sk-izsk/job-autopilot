@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { addJob, config, DATA, log, progress, ROOT } from './lib.mjs';
+import { addJob, config, DATA, log, progress, ROOT, notice } from './lib.mjs';
 import { cleanUp } from './prepare.mjs';
 
 const SEARCHED = join(DATA, 'searched.json');
@@ -30,6 +30,6 @@ export async function collect() {
       for (const j of found) { try { added += addJob({ ...j, source: name }); } catch (e) { log(`  skipped a bad link from ${name}: ${e.message}`); } }
       log(`  ${name}: ${found.length} found, ${added} new`);
       if (found.length) { at[key(name)] = Date.now(); save(); } // nothing found can mean it did not work, so it is tried again
-    } catch (e) { log(`  ${name} failed, continuing without it: ${e.message}`); }
+    } catch (e) { log(`  ${name} failed, continuing without it: ${e.message}`); notice(`${name} could not be searched: ${e.message}`); }
   }
 }
