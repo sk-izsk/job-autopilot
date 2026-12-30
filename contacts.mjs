@@ -6,7 +6,7 @@ import { ask, db, getJob, log, obj, readIf, ROOT, str, update } from './lib.mjs'
 
 const env = () => parseEnv(readIf(join(ROOT, '.env')));
 const TITLES = { engineering: ['Technical Recruiter', 'Talent Acquisition', 'Recruiter', 'Engineering Manager', 'Head of Engineering'], support: ['Recruiter', 'Talent Acquisition', 'Human Resources Manager', 'Support Manager', 'Head of Support'] };
-const RANK = [/technical recruit|tech recruit/i, /recruit|talent|sourcer/i, /engineering manager|head of (engineering|support)|(support|customer (care|service)) manager/i, /human resources|\bhr\b|people/i, /\b(cto|founder|vp|director)\b.*|chief technology/i];
+const RANK = [/technical recruit|tech recruit/i, /recruit|talent (acquisition|partner|manager|lead|scout)|(head|director|vp) of talent$|sourcer/i, /engineering manager|head of (engineering|support)|(support|customer (care|service)) manager/i, /human resources|\bhr\b|people/i, /\b(cto|founder|vp|director)\b.*|chief technology/i];
 const LEFT = /\b(former|formerly|ex-|retired|previously)\b/i;
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 
@@ -23,9 +23,9 @@ async function json(name, url, options) {
 }
 
 async function viaTreg(domain, profile, { TREG_TOKEN: token, TREG_ORG: org }) {
-  // ":free" calls cost nothing: 30 a day each. One at a time, as Treg asks.
+  // ":free" calls cost nothing: 30 a day each, and a search for more than about 5 people is refused. One at a time, as Treg asks.
   const call = async (tool, body) => { const d = await json('Treg', `https://treg.to/call/treg.people.${tool}:free`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Treg-Token': token, ...(org ? { 'X-Treg-Org': org } : {}) }, body: JSON.stringify(body) }); return d.output ?? d; };
-  const people = ((await call('search', { company_domain: domain, title: TITLES[profile] })).people || []).map(p => ({ name: p.full_name || p.name || [p.first_name, p.last_name].filter(Boolean).join(' '), title: p.title || p.headline || '', linkedin: p.linkedin_url }));
+  const people = ((await call('search', { company_domain: domain, title: TITLES[profile], limit: 5 })).people || []).map(p => ({ name: p.full_name || p.name || [p.first_name, p.last_name].filter(Boolean).join(' '), title: p.title || p.headline || '', linkedin: p.linkedin_url || p.profile_url }));
   let unsure = null;
   for (const p of pickPeople(people)) {
     const { email } = await call('email.find', { domain, full_name: p.name });
