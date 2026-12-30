@@ -96,7 +96,8 @@ async function findForm(page) {
 }
 
 async function open(page, url) {
-  await page.goto(applyUrl(url), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+  const go = () => page.goto(applyUrl(url), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+  await go().catch(async e => { if (page.isClosed()) throw e; await page.waitForTimeout(2000); await go(); }); // a page that breaks off once usually loads the second time
   for (let hop = 0; hop < 4; hop++) {
     for (let i = 0; i < 6; i++) { const f = await findForm(page); if (f) return f; await page.waitForTimeout(1000); }
     // No form here: follow the page's own Apply link, for example from a job board to the employer.
@@ -150,7 +151,9 @@ export function pickPlace(options, value) {
   const home = hits.filter(i => parts(options[i]).includes('canada')); // a city on its own means the Canadian one
   return hits.length === 1 || (rest.length && hits.length) ? hits[0] : !rest.length && home.length === 1 ? home[0] : -1;
 }
-export const fileKind = f => /cover/i.test(f.label + f.key) ? 'cover' : /resume|résumé|\bcv\b/i.test(f.label + f.key) ? 'resume' : null;
+// Boxes for extra papers, such as "Additional Attachments", take the cover letter too. One that asks only for something else, such as a transcript, does not.
+const EXTRA = /\b(additional|other|supporting|supplementa\w+|extra|optional|more)\b.{0,20}\b(attachments?|documents?|files?|materials?|uploads?)\b/i;
+export const fileKind = f => { const t = `${f.label} ${f.key}`; return /cover/i.test(t) ? 'cover' : /resume|résumé|\bcv\b/i.test(t) ? 'resume' : EXTRA.test(t) ? 'cover' : null; };
 
 // A frame that never finishes loading, such as a CAPTCHA, must not hold everything up.
 const within = (promise, other, ms = 3000) => { let t; return Promise.race([promise.catch(() => other), new Promise(r => { t = setTimeout(r, ms, other); })]).finally(() => clearTimeout(t)); };
@@ -196,7 +199,7 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   const missing = [];
   const attached = new Set();
   // Some pages have an extra "autofill from resume" slot, so real (required, named) slots go first.
-  const slots = fields.filter(f => f.type === 'file').sort((a, b) => b.required - a.required || b.named - a.named);
+  const slots = fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named); // a real cover letter box before an "additional documents" one
   for (const f of slots) {
     const file = files[fileKind(f)];
     if (file && !attached.has(file)) { await find(f); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
@@ -231,6 +234,12 @@ export async function fillForm(page, { frame, fields }, answers, files) {
         if (place && !await found()) { await at(f).fill(''); await at(f).fill(v.split(',')[0]); await found(); }
         const texts = await opts.allTextContents();
         let i = texts.findIndex(t => same(t, v));
+        const country = v.split(',').at(-1).trim();
+        if (place && !texts.length && country !== v && !/city|town|ville\b/i.test(f.label)) { // "Location" can also mean the country you live in, "City" cannot
+          await at(f).fill(''); await at(f).pressSequentially(country, { delay: 50 }); await found();
+          const j = (await opts.allTextContents()).findIndex(t => same(t, country));
+          if (j >= 0) { await opts.nth(j).click(); continue; }
+        }
         if (i < 0 && place) i = pickPlace(texts, v);
         else if (i < 0 && !f.options.length) i = texts.findIndex(t => t.trim().toLowerCase().startsWith(v.split(',')[0].trim().toLowerCase()));
         if (i < 0) throw new Error('option not found');
@@ -265,11 +274,25 @@ async function buttonsLike(frame, what) {
   const names = await all.evaluateAll(els => els.map(e => e.disabled ? '' : (e.textContent || e.value || '').replace(/\s+/g, ' ').trim()));
   return names.flatMap((t, i) => what.test(t) ? [all.nth(i)] : []);
 }
+/** The buttons that can send the application. Those of another form, such as feedback or a newsletter, never count. */
+async function submitsIn(frame) {
+  const all = await buttonsLike(frame, SUBMITS);
+  // The application is the form with the resume upload, or else the one with the most fields. Some sites use no form element at all.
+  const where = await Promise.all(all.map(b => b.evaluate(e => {
+    const count = new Map(); for (const f of document.querySelectorAll('[data-ap]')) { const o = f.closest('form'); count.set(o, (count.get(o) || 0) + (f.matches('input[type=file]') || f.querySelector('input[type=file]') ? 100 : 1)); }
+    const main = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null, mine = e.form || e.closest('form');
+    return { ours: !!main && mine === main, loose: !mine, text: (e.textContent || e.value || '').replace(/\s+/g, ' ').trim() };
+  })));
+  const pick = test => all.filter((_, i) => test(where[i])), ours = pick(w => w.ours);
+  // Inside the application form, "Submit" beats an "Apply" link. Outside any form only the full words do.
+  const hits = ours.length ? ours : pick(w => w.loose), named = pick(w => ours.length ? w.ours && /^submit/i.test(w.text) : w.loose && /^submit (your )?application$/i.test(w.text));
+  return named.length === 1 ? named : hits;
+}
 const idOf = f => `${f.key}|${f.label}`;
 let windows = 0;
 
 /** Opens a visible window, fills the form, and submits only when `submit` is true and nothing is left for a person. */
-export async function apply({ url, saved = [], answers, files, submit, onState, waitForPerson = 60 * 60_000, alone = false, picture, byHand = false, answerPage }) {
+export async function apply({ url, saved = [], answers, files, submit, onState, waitForPerson = 60 * 60_000, picture, byHand = false, answerPage }) {
   const headless = !!process.env.AUTOPILOT_HEADLESS, browser = await chromium.launch({ headless, args: ['--window-size=1280,950', `--window-position=${(windows % 6) * 70},${(windows++ % 6) * 45}`] }); // each one a step aside, so none hides another
   let maySend = false; // true once we pressed submit or handed you the window
   try {
@@ -288,15 +311,13 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
     if (!submit) return { status: 'practice', message: why || 'Practice run: everything filled, nothing sent.' };
     let pressed = false;
     if (pages) {
-      if (alone) return { status: 'ready', message: 'This form has more than one page. Send this one by itself.' };
       return await walk({ page, form, missing, why, byHand, files, answerPage, onState, waitForPerson, text, before, already, started: () => { maySend = true; } });
     }
     if (!why) {
-      const hits = await buttonsLike(form.frame, SUBMITS);
+      const hits = await submitsIn(form.frame);
       if (hits.length !== 1) why = 'Could not tell which button submits';
       else { onState?.('submitting', 'Pressing submit'); pressed = maySend = true; await hits[0].click(); }
     }
-    if (why && alone) return { status: 'ready', message: `${why}. Send this one by itself.` }; // nothing was sent
     if (why) maySend = true;
     if (why) onState?.('your_turn', `${why}. Finish it in the open browser window, then press submit there.`);
     const until = Date.now() + (why ? waitForPerson : 25_000);
@@ -308,13 +329,11 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
       // It already has your application, so there is nothing left to send, and never with another address.
       if (!already && APPLIED.test(await text()) && !APPLIED.test(before)) return { status: 'submitted', message: `The site already has your application for this role. It says: "${(await text()).split(/[.!?\n]/).find(t => t.length < 500 && APPLIED.test(t))?.trim() || 'already applied'}"` };
       if (used && !before.includes(used)) return { status: 'email_used', message: used.slice(0, 200) };
-      if (alone && await blocked()) return { status: 'ready', message: 'The site asks for a CAPTCHA, so it was not sent. Send this one by itself and solve it in the window.' };
       if (!asked && (await blocked() || Date.now() > until - 1000)) {
         asked = true; end = Date.now() + waitForPerson;
         if (picture) await page.screenshot({ path: picture, fullPage: true }).catch(() => {});
         const says = (await form.frame.locator('[role=alert]:visible, [aria-live=assertive]:visible, [class*=error i]:visible').allInnerTexts().catch(() => [])).map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean)[0]?.slice(0, 200);
         const note = `I pressed submit but the site has not confirmed${says ? `. It says: "${says}"` : ''}`;
-        if (alone) return { status: 'unconfirmed', message: `${note}. Check your email before trying again.` };
         onState?.('your_turn', `${note}. Check the open browser window for a CAPTCHA, code or error.`);
       }
       await new Promise(r => setTimeout(r, 1000));

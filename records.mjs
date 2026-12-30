@@ -8,12 +8,15 @@ export const SHEET = join(DATA, 'Applications.csv');
 export const OUTCOMES = ['', 'Interview', 'Offer', 'Rejected', 'Withdrawn'];
 export const localDay = (iso, plus = 0) => { const d = new Date(iso); d.setDate(d.getDate() + plus); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 // Company and job names come from the web: a leading = + - @ would run as a formula in Excel.
-const cell = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
+const plain = v => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return /^[=+\-@]/.test(s) ? `'${s}` : s; };
+const cell = v => `"${plain(v).replaceAll('"', '""')}"`;
+/** Writes the file and returns the same list with tabs, which is what a spreadsheet takes from the clipboard. */
 export function writeSheet() {
   const rows = db.prepare('SELECT * FROM jobs WHERE applied_at IS NOT NULL ORDER BY applied_at DESC').all().map(j => [
     j.company, j.title, j.outcome || 'Applied', localDay(j.applied_at), j.outcome ? '' : localDay(j.applied_at, 7), j.score, j.location, j.source, j.email_status === 'sent' ? 'Yes' : '', j.url]);
   const all = [['Company', 'Role', 'Status', 'Date applied', 'Follow up on', 'Score', 'Location', 'Found in', 'Recruiter emailed', 'Link'], ...rows];
   writeFileSync(SHEET, `\uFEFF${all.map(r => r.map(cell).join(',')).join('\r\n')}\r\n`); // the BOM keeps é readable in Excel
+  return all.map(r => r.map(v => plain(v).replace(/^"/, "'\"")).join('\t')).join('\n');
 }
 
 // ---------- form answers ----------
@@ -32,7 +35,8 @@ export const answersFor = (text, fields) => text.split('\n').filter(l => { if (/
 const DECLINE = /prefer not|decline|(don.?t|do not) (wish|want) to|choose not|rather not|not to (answer|say|disclose)/i, YES_NO = { yes: [/^yes\b/i], no: [/^no\b/i] };
 const VOLUNTARY = [
   ['transgender', /transgender/i, YES_NO],
-  ['lgbtq', /lgbt|2s\+|sexual orientation/i, YES_NO],
+  ['lgbtq', /lgbt|2s\+/i, YES_NO],
+  ['sexual orientation', /sexual orientation/i, { straight: [/^(?!.*\bnot\b).*(heterosexual|straight)/i], gay: [/^gay\b/i], lesbian: [/^lesbian\b/i, /gay.*lesbian/i], bisexual: [/^bisexual\b/i], asexual: [/^asexual\b/i] }],
   ['veteran', /veteran|military|armed forces/i, { no: [/not a (protected )?veteran/i, /^no\b/i] }],
   ['disability', /disabilit/i, YES_NO],
   ['hispanic', /hispanic|latin[oax]\b/i, YES_NO],
@@ -43,22 +47,48 @@ const VOLUNTARY = [
     black: [/\bblack\b/i], white: [/\bwhite\b|caucasian/i], 'middle eastern': [/middle eastern/i], indigenous: [/indigenous|first nations|american indian/i] }],
 ];
 const EQUITY = /^(fe)?male$|^(wo)?man$|employment equity|self.identif|indigenous|raciali[sz]ed|designated group|visible minorit/i;
+const AGE = /\b(current|your) age\b|\bage (range|group|bracket)\b|how old are you|^age\W*$/i;
+/** The choice your age falls in: "Under 30", "30-39", "60 or older". */
+export function ageChoice(options, age) {
+  return options.find(o => {
+    const [a, b] = (o.match(/\d+/g) || []).map(Number);
+    if (a === undefined || DECLINE.test(o)) return false;
+    if (b !== undefined) return age >= a && age <= b;
+    return /under|below|younger|less than|^</i.test(o) ? age < a || (/or (under|below|younger)/i.test(o) && age === a) : /\+|over|above|older|more than/i.test(o) ? age > a || (age === a && !/^(over|above|older than|more than)/i.test(o.trim())) : age === a;
+  });
+}
 const ADULT = /\b(18|eighteen) (years|or (older|over))|(at least|over) (18|eighteen)\b/i;
-/** Your real answer only when the form makes the question mandatory. Otherwise "prefer not to answer", when the form offers it. */
+/** Your saved answer, required or not. Without one, an optional question stays empty and a required one gets "prefer not to answer". */
 export function voluntary(fields, answers, text) {
-  const mine = Object.fromEntries([...text.matchAll(/^- voluntary, ([^:(]+?)\s*(?:\([^)]*\))?:[ \t]*(.+)$/gim)].map(m => [m[1].toLowerCase(), m[2].trim()])), out = { ...answers };
-  const blank = why => ({ value: '', why }), decline = f => { const o = f.options?.find(o => DECLINE.test(o)); return o ? { value: o, why: '' } : blank(''); };
+  const mine = Object.fromEntries([...text.matchAll(/^- voluntary, ([^:(]+?)\s*(\([^)]*\))?:[ \t]*(.+)$/gim)].map(m => [m[1].toLowerCase(), m[3].trim()])), out = { ...answers };
+  const held = new Set([...text.matchAll(/^- voluntary, ([^:(]+?)\s*\(only if required\):/gim)].map(m => m[1].toLowerCase())), ticked = new Set();
+  const blank = why => ({ value: '', why }), decline = f => { const o = f.required && f.options?.find(o => DECLINE.test(o)); return o ? { value: o, why: '' } : blank(''); };
   // Longer voluntary questions, such as Canada's Employment Equity ones.
   for (const f of fields) if (!f.required && f.type !== 'file' && EQUITY.test(f.label)) out[f.key] = decline(f);
+  // One tick box per choice, such as "Which ethnicity? - Asian": ticks yours and clears the others.
+  const boxes = fields.filter(f => f.type === 'checkbox' && f.label.includes(' - ')).map(f => ({ f, q: f.label.slice(0, f.label.lastIndexOf(' - ')), o: f.label.slice(f.label.lastIndexOf(' - ') + 3).trim() }));
+  for (const q of new Set(boxes.map(b => b.q))) {
+    const hit = VOLUNTARY.find(([, x]) => x.test(q)), set = boxes.filter(b => b.q === q), said = hit && mine[hit[0]]?.toLowerCase();
+    if (!said || (held.has(hit[0]) && !set.some(b => b.f.required))) continue;
+    const real = (hit[2][said] || []).map(w => set.find(b => !DECLINE.test(b.o) && w.test(b.o))).find(Boolean);
+    if (!real) continue;
+    for (const b of set) out[b.f.key] = blank('');
+    out[real.f.key] = { value: 'yes', why: '' }; ticked.add(q);
+  }
   for (const f of fields.filter(f => f.type !== 'file' && f.type !== 'checkbox' && f.options?.length)) {
     if (ADULT.test(f.label) && mine['18 or older']) { const o = f.options.find(o => new RegExp(`^${mine['18 or older']}\\b`, 'i').test(o)); if (o) out[f.key] = { value: o, why: '' }; continue; }
+    if (AGE.test(f.label) && Number(mine.age)) { const o = ageChoice(f.options, Number(mine.age)); if (o) { out[f.key] = { value: o, why: '' }; continue; } }
     const hit = f.label.length < 300 && !/accommodat|experience|spouse|clearance/i.test(f.label) && VOLUNTARY.find(([, q]) => q.test(f.label));
     if (!hit) continue;
     const no = f.options.find(o => DECLINE.test(o)), said = mine[hit[0]]?.toLowerCase();
-    if (!f.required || !said || DECLINE.test(said)) { out[f.key] = no ? { value: no, why: '' } : blank(f.required ? 'Voluntary question with no way to decline. Choose it yourself.' : ''); continue; }
+    if (ticked.has(f.label)) { out[f.key] = blank(''); continue; } // the "prefer not to answer" box of a question answered above
+    if ((!f.required && held.has(hit[0])) || !said || DECLINE.test(said)) { out[f.key] = no && f.required ? { value: no, why: '' } : blank(f.required ? 'Voluntary question with no way to decline. Choose it yourself.' : ''); continue; }
     const real = (hit[2][said] || []).map(w => f.options.find(o => !DECLINE.test(o) && w.test(o))).find(Boolean);
-    out[f.key] = real ? { value: real, why: '' } : blank('None of the choices clearly matches your saved answer. Choose it yourself.');
+    out[f.key] = real ? { value: real, why: '' } : !f.required ? decline(f) : blank('None of the choices clearly matches your saved answer. Choose it yourself.');
   }
+  for (const f of fields) if (AGE.test(f.label) && !f.options?.length && ['text', 'number'].includes(f.type) && f.label.length < 60 && Number(mine.age)) out[f.key] = { value: mine.age, why: '' };
+  // The AI may pick it too, for example for your age.
+  for (const f of fields) if (!f.required && f.options?.length && DECLINE.test(out[f.key]?.value || '')) out[f.key] = blank('');
   return out;
 }
 /** Which private details ended up in a document, where they never belong. */

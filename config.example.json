@@ -8,11 +8,11 @@
   "ai": {
     "claude": {
       "light": {
-        "model": "haiku",
+        "model": "claude-haiku-5-5",
         "effort": "high"
       },
       "strong": {
-        "model": "sonnet",
+        "model": "claude-sonnet-5-6",
         "effort": "medium"
       }
     },
@@ -49,8 +49,25 @@
   },
   "models": {
     "claude": [
-      "haiku",
-      "sonnet"
+      "claude-fable-5-2",
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+      "claude-haiku-5-5",
+      "claude-fable-5-1",
+      "claude-fable-5",
+      "claude-opus-5-5",
+      "claude-opus-5",
+      "claude-opus-4-8",
+      "claude-opus-4-7",
+      "claude-opus-4-6",
+      "claude-sonnet-5-5",
+      "claude-sonnet-5",
+      "claude-sonnet-4-6",
+      "claude-haiku-4-5",
+      "fable",
+      "opus",
+      "sonnet",
+      "haiku"
     ],
     "codex": [
       "gpt-6-luna",
@@ -74,8 +91,10 @@
   ],
   "maxJobs": 30,
   "dailyLimitPerSite": 20,
-  "maxRankPerRun": 150,
-  "minScore": 50,
+  "maxRankPerRun": 100,
+  "maxFullScore": 40,
+  "searchEveryHours": 6,
+  "minScore": 70,
   "minScoreBySource": {
     "government": 20
   },
@@ -103,7 +122,6 @@
     "hiring-cafe",
     "indeed",
     "government",
-    "web-search",
     "wellfound",
     "inbox"
   ],

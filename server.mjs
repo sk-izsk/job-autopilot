@@ -3,13 +3,15 @@ import { writeToRecruiter } from './contacts.mjs';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
-import { apply, fileKind, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
-import { config, currentEngine, DATA, engines, installed, saveChoices, db, getJob, log, path, ROOT, run, update } from './lib.mjs';
-import { allowed, answerPage, jobFiles, prepare, waiting } from './prepare.mjs';
-import { localDay, OUTCOMES, rememberAnswers, SHEET, swapEmail, takeSlot, writeSheet } from './records.mjs';
+import { apply, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
+import { aiChoice, aiFor, allSteps, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, jobByLink, keepLink, log, notice, notices, path, ROOT, run, update, usage } from './lib.mjs';
+import { recent, searched } from './collect.mjs';
+import { allowed, answerPage, jobFiles, LAST, prepare, usOnly } from './prepare.mjs';
+import { localDay, OUTCOMES, rememberAnswers, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
 export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
 const token = randomBytes(24).toString('hex');
@@ -20,29 +22,69 @@ function progressNow() {
   try { const since = statSync(started).mtimeMs, p = JSON.parse(readFileSync(f, 'utf8')); return p.at >= since ? { ...p, since } : { text: 'Starting', done: 0, total: 0, pct: 0, since }; } catch { return { text: 'Starting', done: 0, total: 0, pct: 0 }; }
 }
 
-// The Mac's default app for .csv may be a chat app, so a real spreadsheet app comes first.
+// Google Sheets opens in the browser where you are signed in, with the list on the clipboard ready to paste.
 async function openSheet() {
-  for (const app of ['Numbers', 'Microsoft Excel', 'LibreOffice']) if (await run('open', ['-a', app, SHEET]).then(() => true, () => false)) return;
-  await run('open', ['-t', SHEET]);
+  await run('pbcopy', [], { input: writeSheet(), env: { LC_ALL: 'en_US.UTF-8' } });
+  await run('open', [config.sheetUrl || 'https://sheets.new']);
 }
 
-const PROFILES = ['engineering', 'support'], EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
-async function startOptions() {
-  const ready = waiting(), count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
-  return { engine: currentEngine(), limit: config.maxJobs, profiles: config.profiles, search: config.search !== false, usRemote: config.usRemote !== false, practice: !!process.env.AUTOPILOT_PRACTICE, efforts: EFFORTS,
-    switchTo: config.whenLimitHit === 'switch' ? config.switchBetween : [], waiting: Object.fromEntries(PROFILES.map(p => [p, { scored: count(ready, p), fresh: count(fresh, p) }])),
-    engines: await Promise.all(Object.keys(engines).map(async name => ({ name, installed: await installed(name), models: config.models?.[name] || [], ...config.ai[name] }))) };
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Codex and OpenCode know which versions and efforts your account has. Claude and Gemini have no such list, so theirs is in config.json.
+async function modelsFor(name) {
+  if (name === 'opencode') return (await openCodeModels()).map(({ local, ...m }) => ({ ...m, local: !!local }));
+  try { if (name === 'codex') { const l = JSON.parse(readFileSync(join(homedir(), '.codex/models_cache.json'), 'utf8')).models.filter(m => m.visibility === 'list').map(m => ({ id: m.slug, efforts: (m.supported_reasoning_levels || []).map(x => x.effort) })); if (l.length) return l; } } catch { /* use config.json */ }
+  return (config.models?.[name] || []).map(id => ({ id, efforts: name === 'gemini' ? LEVELS.slice(0, 3) : /haiku-4|sonnet-4-5/.test(id) ? [] : /-4-6$/.test(id) ? LEVELS.filter(x => x !== 'xhigh') : LEVELS }));
 }
-function checkChoices(b) {
-  const level = x => {
-    if (!/^(?!-)[\w.\/:@-]{0,80}$/.test(x?.model ?? '-') || !EFFORTS.includes(x.effort)) throw new Error('That model or effort is not valid');
-    return { model: x.model, effort: x.effort };
+const allModels = async () => ({ engines: await Promise.all(Object.keys(engines).map(async name => { const has = await installed(name); return { name, installed: has, models: has || name !== 'opencode' ? await modelsFor(name) : [] }; })) });
+const PROFILES = ['engineering', 'support'], SEND = ['ask', 'auto', 'practice'];
+/** Everything the home page and the Settings page show. */
+function settings() {
+  const count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
+  return { limit: config.maxJobs, profiles: config.profiles, minScore: config.minScore, usRemote: config.usRemote !== false, sheetUrl: config.sheetUrl || '', send: process.env.AUTOPILOT_PRACTICE ? 'practice' : config.send, ...aiChoice(), easyBackup: aiChoice().advanced ? null : aiFor('writing').backup, stepNames: STEP_NAMES,
+    ownCutoffs: config.minScoreBySource, recent: recent().length, last: existsSync(join(DATA, 'running')) ? '' : readIf(LAST), waiting: Object.fromEntries(PROFILES.map(p => [p, { fresh: count(fresh, p) }])),
+    scored: db.prepare(`SELECT profile, score, source, location FROM jobs WHERE status='ranked' AND score IS NOT NULL`).all().map(j => ({ profile: j.profile, score: j.score, own: config.minScoreBySource[j.source] ?? null, us: usOnly(j.location) })) };
+}
+/** Pasted links, separated by commas, semicolons, spaces or new lines. A comma inside a link stays part of it. */
+export function splitLinks(text) {
+  const links = new Set(), bad = [];
+  for (const t of String(text ?? '').split(/\s+|[,;]+(?=\s|https?:\/\/|$)/i).filter(Boolean)) {
+    if (/^https?:\/\//i.test(t) && URL.canParse(t)) links.add(new URL(t).href); else bad.push(t);
+  }
+  return { links: [...links], bad };
+}
+const KNOWN = { ready: 'ready to review', manual: 'written, waiting for you to apply', needs_you: 'waiting for your answer', needs_jd: 'waiting for its job description', approved: 'being sent', submitting: 'being sent', your_turn: 'open in a browser window', preparing: 'being written', unconfirmed: 'sent, but not confirmed', failed: 'stopped by a problem', dismissed: 'skipped by you' };
+/** Pasted links that are new go to the next run. For a job it already knows, it only says what happened to it. */
+export function addLinks(links, file = join(INBOX, 'links.txt')) {
+  const waiting = new Set((readIf(file).match(/https?:\/\/\S+/g) || []).flatMap(l => URL.canParse(l) ? [canonicalUrl(l)] : [])), fresh = [], known = [];
+  for (const link of links) {
+    const j = jobByLink(link), url = canonicalUrl(link), name = j ? [j.title, j.company].filter(Boolean).join(' at ') || j.url : link;
+    if (j?.status === 'new') { update(j.id, { source: 'inbox' }); known.push({ id: j.id, text: `Already found: ${name}. It is not scored yet, so it goes first in the next run.` }); }
+    else if (j) known.push({ id: j.id, text: `Already checked: ${name}. ${j.status === 'submitted' ? `You applied${j.applied_at ? ` on ${localDay(j.applied_at)}` : ''}` : j.status === 'ranked' ? `Scored ${j.score}${j.score < (config.minScoreBySource[j.source] ?? config.minScore) ? ', below your lowest score' : ', waiting to be written'}` : `It is ${KNOWN[j.status] || j.status}`}. Nothing was done again.` });
+    else if (waiting.has(url)) known.push({ id: null, text: `Already saved for the next run: ${link}` });
+    else { waiting.add(url); fresh.push(link); }
+  }
+  if (fresh.length) { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, fresh.map(l => `${l}\n`).join('')); }
+  for (const k of known) notice(k.text, k.id);
+  return { added: fresh.length, known };
+}
+/** Checks what the Settings page sent. It may send only the part that changed. */
+export function checkSettings(b) {
+  const out = {}, has = k => b[k] !== undefined;
+  const ai = x => {
+    if (!Object.hasOwn(engines, x?.engine ?? '')) throw new Error('Choose an AI');
+    if (typeof x.model !== 'string' || !/^(?!-)[\w.\/:@~+-]{0,120}$/.test(x.model) || typeof x.effort !== 'string' || !/^[a-z]{0,12}$/.test(x.effort)) throw new Error('That model or effort is not valid');
+    return { engine: x.engine, model: x.model, effort: x.effort };
   };
-  if (!Object.hasOwn(engines, b.engine)) throw new Error('Choose an AI');
-  const profiles = PROFILES.filter(p => b.profiles?.includes(p));
-  if (!profiles.length) throw new Error('Choose at least one kind of job');
-  if (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 200) throw new Error('Choose between 1 and 200 applications');
-  return { engine: b.engine, ai: { [b.engine]: { light: level(b.light), strong: level(b.strong) } }, profiles, limit: b.limit, search: b.search !== false, usRemote: b.usRemote !== false };
+  if (has('steps')) { out.steps = {}; for (const [t, x] of Object.entries(b.steps)) { if (!TASKS.includes(t)) throw new Error('Unknown step'); out.steps[t] = { ...ai(x), backup: x.backup ? ai(x.backup) : null }; } out.steps = { ...allSteps(), ...out.steps }; }
+  if (has('simple')) out.simple = ai(b.simple);
+  if (has('advanced')) out.advanced = b.advanced === true;
+  if (has('profiles')) { out.profiles = PROFILES.filter(p => b.profiles?.includes(p)); if (!out.profiles.length) throw new Error('Choose at least one kind of job'); }
+  if (has('limit')) { if (!Number.isInteger(b.limit) || b.limit < 1 || b.limit > 200) throw new Error('Choose between 1 and 200 applications'); out.limit = b.limit; }
+  if (has('minScore')) { if (!Number.isInteger(b.minScore) || b.minScore < 0 || b.minScore > 100) throw new Error('The lowest score is a number from 0 to 100'); out.minScore = b.minScore; }
+  if (has('send')) { if (!SEND.includes(b.send)) throw new Error('Choose how to send'); out.send = b.send; }
+  if (has('usRemote')) out.usRemote = b.usRemote === true;
+  if (has('sheetUrl')) { const id = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/.exec(String(b.sheetUrl).trim())?.[1]; if (b.sheetUrl && !id) throw new Error('Paste the link of a Google Sheet, or leave it empty'); out.sheetUrl = id ? `https://docs.google.com/spreadsheets/d/${id}/edit` : ''; }
+  return out;
 }
 
 const AGREES = /arbitrat|\bagree|certif|acknowledg|consent/i;
@@ -78,15 +120,16 @@ function markApplied(j, how) {
 }
 
 const agreements = (form, answers) => (form?.fields || []).filter(f => AGREES.test(f.label) && answers?.[f.key]?.value);
-// Automatic sending, chosen on the start screen for one run at a time. It never accepts an agreement and never sends twice to one company in a week.
+// Automatic sending, chosen on the Settings page. It starts with a run and ends with it. It never accepts an agreement and never sends twice to one company in a week.
 let auto = null;
 export function autoSend() {
   if (!auto || process.env.AUTOPILOT_PRACTICE) return;
-  if (auto.bad >= 2) { auto = null; return log('Automatic sending stopped: two applications in a row were not confirmed.'); }
+  if (auto.bad >= 2) { auto = null; notice('Automatic sending stopped: two applications in a row were not confirmed.'); return log('Automatic sending stopped: two applications in a row were not confirmed.'); }
   const all = db.prepare(`SELECT * FROM jobs WHERE status IN ('ready','approved','submitting','your_turn','unconfirmed','submitted')`).all();
-  if (all.some(j => ['approved', 'submitting', 'your_turn'].includes(j.status))) return;
+  // Windows waiting for you do not hold up the rest, until there are six.
+  if (all.some(j => ['approved', 'submitting'].includes(j.status)) || all.filter(j => j.status === 'your_turn').length >= 6) return;
   const name = j => j.company.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), week = Date.now() - 7 * 864e5;
-  const recent = new Set(all.filter(j => j.status === 'unconfirmed' || (j.status === 'submitted' && Date.parse(j.applied_at) > week)).map(name));
+  const recent = new Set(all.filter(j => ['your_turn', 'unconfirmed'].includes(j.status) || (j.status === 'submitted' && Date.parse(j.applied_at) > week)).map(name));
   for (const j of all.filter(j => j.status === 'ready' && j.score >= config.minScore && allowed(j) && !auto.skip.has(j.id) && !recent.has(name(j))).sort((a, b) => b.score - a.score)) {
     const form = JSON.parse(j.form || 'null'), prep = JSON.parse(j.prep || 'null');
     if (!isComplete(j, form, prep) || agreements(form, prep.answers).length) continue;
@@ -109,10 +152,11 @@ export async function withBackupEmails(fields, prep, send) {
 }
 
 let line = Promise.resolve(); // one form is filled at a time
-const background = (id, fn) => fn().catch(e => { log(e.message); update(id, { status: 'failed', message: e.message.slice(0, 300) }); });
+const tellAbout = (j, text) => { if (j) notice(`${j.company || j.title}: ${text}`, j.id); };
+const background = (id, fn) => fn().catch(e => { log(e.message); tellAbout(getJob(id), e.message); update(id, { status: 'failed', message: e.message.slice(0, 300) }); });
 
 /** Waits its turn. Once a window is waiting for you, the next one may start, so several can be open side by side. */
-export const queue = (id, work) => { line = line.then(() => new Promise(next => background(id, () => work((status, message) => { update(id, { status, message }); if (status === 'your_turn') next(); })).finally(next))); };
+export const queue = (id, work) => { line = line.then(() => new Promise(next => background(id, () => work((status, message) => { update(id, { status, message }); if (status === 'your_turn') { tellAbout(getJob(id), message); next(); } })).finally(next))); };
 
 const looking = new Set();
 const actions = {
@@ -129,22 +173,25 @@ const actions = {
     for (const k in clean) prep.answers[k] = { value: clean[k], why: '' };
     update(j.id, { status: 'approved', message: 'Waiting for its turn', prep: JSON.stringify(prep) });
     const mine = jobFiles(j), cover = mine['cover_letter.pdf'];
-    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
-    queue(j.id, async onState => {
+    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) ? { cover } : {}) };
+    queue(j.id, async tell => {
+      let doubt = false;
+      const onState = (status, message) => { if (batch && status === 'your_turn' && !doubt && message.startsWith('I pressed submit')) { doubt = true; batch.bad++; } tell(status, message); };
       if (batch?.bad >= 2) return update(j.id, { status: 'ready', message: 'Not sent: the two before it were not confirmed, so I stopped.' });
       update(j.id, { status: 'submitting', message: 'Filling in the form' });
       let turn = 0;
       const r = await withBackupEmails(form.fields, prep, async answers => {
         if (turn++) { if (!process.env.AUTOPILOT_PRACTICE) takeSlot(form.url); update(j.id, { status: 'submitting', prep: JSON.stringify(prep), message: 'The site refused that email address. Sending again with your backup email' }); }
-        return apply({ url: form.url, saved: form.fields, answers, files, submit: !process.env.AUTOPILOT_PRACTICE, byHand: youSubmit(form.url), alone: !!batch, picture: join(mine.dir, 'not-confirmed.png'), answerPage: fields => answerPage(j.id, fields), onState });
+        return apply({ url: form.url, saved: form.fields, answers, files, submit: !process.env.AUTOPILOT_PRACTICE, byHand: youSubmit(form.url), picture: join(mine.dir, 'not-confirmed.png'), answerPage: fields => answerPage(j.id, fields), onState });
       });
-      if (batch) batch.bad = r.status === 'unconfirmed' ? batch.bad + 1 : 0;
+      if (batch) { if (r.status === 'submitted') batch.bad = 0; else if (r.status === 'unconfirmed' && !doubt) batch.bad++; }
       if (r.status === 'submitted') markApplied(j, r.message);
       else if (r.status === 'email_used') {
         const next = swapEmail(form.fields, prep.answers, config.emails);
         update(j.id, { status: 'ready', prep: JSON.stringify(prep), message: `The site did not accept this application: "${r.message}". ${next ? `Your email is now ${next}. Approve it again to use that one.` : ''} If you applied before, press "I already applied".` });
       } else update(j.id, { status: r.status === 'practice' ? 'ready' : r.status, message: r.message });
       log(`${j.company} - ${j.title}: ${r.message}`);
+      tellAbout(j, r.message);
     });
   },
   async recruiter(j) {
@@ -187,13 +234,14 @@ const actions = {
     if (j.status !== 'unconfirmed' || !form?.fields) throw new Error('Cannot open this one again');
     if (process.env.AUTOPILOT_PRACTICE) throw new Error('Practice run: not opened, because you could send it by accident');
     const values = Object.fromEntries(form.fields.map(f => [f.key, typeof answers?.[f.key] === 'string' ? answers[f.key] : prep.answers?.[f.key]?.value || '']));
-    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) && form.fields.some(f => fileKind(f) === 'cover') ? { cover } : {}) };
+    const files = { resume: mine['resume.pdf'], ...(existsSync(cover) ? { cover } : {}) };
     update(j.id, { status: 'approved', message: 'Opening the form' });
     queue(j.id, async onState => {
       update(j.id, { status: 'submitting', message: 'Filling in the form. I will not press submit' });
       const r = await apply({ url: form.url, saved: form.fields, answers: values, files, submit: true, byHand: true, answerPage: fields => answerPage(j.id, fields), onState });
       if (r.status === 'submitted') markApplied(j, r.message); else update(j.id, { status: 'unconfirmed', message: r.message });
       log(`${j.company} - ${j.title}: ${r.message}`);
+      tellAbout(j, r.message);
     });
   },
   applied(j) { markApplied(j, 'Marked applied by you'); },
@@ -209,6 +257,7 @@ const actions = {
     if (isManualSite(to.href)) throw new Error('LinkedIn and Indeed do not let me fill their forms. Paste the link to the employer\'s own page.');
     if (!['ready', 'manual', 'failed'].includes(j.status)) throw new Error('Cannot change this one now');
     if (db.prepare('SELECT 1 FROM jobs WHERE url=? AND id<>?').get(to.href, j.id)) throw new Error('That link belongs to another job in your list');
+    keepLink(j.url, j.id);
     update(j.id, { url: to.href, form: null, status: 'preparing', message: 'Reading the form' });
     background(j.id, () => prepare(j.id));
   },
@@ -221,7 +270,10 @@ const actions = {
 };
 
 let starting = false;
+// Every part that sends checks this switch.
+const practice = () => { if (config.send === 'practice') process.env.AUTOPILOT_PRACTICE = '1'; else delete process.env.AUTOPILOT_PRACTICE; };
 export function serve(onFinish, onStart) {
+  if (!process.env.AUTOPILOT_PRACTICE) practice(); // jobpilot --practice wins until you change it on the Settings page
   const server = createServer(async (req, res) => {
     const send = (code, body, type = 'application/json', more = {}) => { res.writeHead(code, { ...more, 'content-type': type, 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
     try {
@@ -234,20 +286,20 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.method === 'GET' && doc && existsSync(jobFiles(doc)[file[2]])) { const f = jobFiles(doc)[file[2]]; return send(200, readFileSync(f), FILES[file[2]], { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(f))}` }); }
       if (req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
-        engine: currentEngine(), practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), progress: progressNow(),
+        practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), progress: progressNow(), notices: notices(),
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked','dismissed') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
-      if (req.method === 'GET' && url.pathname === '/api/options') return send(200, await startOptions());
+      if (req.method === 'GET' && url.pathname === '/api/settings') return send(200, settings());
+      if (req.method === 'GET' && url.pathname === '/api/models') return send(200, await allModels());
+      if (req.method === 'GET' && url.pathname === '/api/usage') return send(200, usage([1, 7, 30].find(n => n === Number(url.searchParams.get('days'))) || 1));
       if (req.method !== 'POST') return send(404, { error: 'not found' });
       let raw = '';
       for await (const c of req) { raw += c; if (raw.length > 500_000) return send(413, { error: 'Too long' }); }
       const body = JSON.parse(raw || '{}');
       if (url.pathname === '/api/link') {
-        const link = new URL(body.url);
-        if (!/^https?:$/.test(link.protocol)) throw new Error('That is not a web link');
-        mkdirSync(join(ROOT, 'inbox'), { recursive: true });
-        appendFileSync(join(ROOT, 'inbox/links.txt'), `${link.href}\n`);
-        return send(200, { ok: true });
+        const { links, bad } = splitLinks(body.urls);
+        if (!links.length) throw new Error('Paste at least one full link, starting with https://');
+        return send(200, { ...addLinks(links), bad });
       }
       if (url.pathname === '/api/send-all') {
         const batch = { bad: 0 }, failed = []; let sending = 0;
@@ -262,16 +314,21 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       }
       if (url.pathname === '/api/start') {
         if (starting || existsSync(join(DATA, 'running'))) return send(409, { error: 'A run is already going' });
-        const choices = checkChoices(body);
-        starting = true;
+        if (!RUNS.includes(body.run)) throw new Error('Choose what to do');
+        starting = true; let notes;
         try {
-          saveChoices(choices);
-          if (body.practice) process.env.AUTOPILOT_PRACTICE = '1'; else delete process.env.AUTOPILOT_PRACTICE;
+          // The steps n8n starts read these from the file.
+          saveChoices({ ...aiChoice(), limit: config.maxJobs, run: body.run, again: body.again === true });
           auto = null;
-          await onStart();
-          if (body.auto === true && !body.practice) auto = { bad: 0, skip: new Set() };
+          notes = await onStart();
+          if (config.send === 'auto' && !process.env.AUTOPILOT_PRACTICE) auto = { bad: 0, skip: new Set() };
         } finally { starting = false; }
-        return send(200, { ok: true });
+        return send(200, { ok: true, notes: notes || [] });
+      }
+      if (url.pathname === '/api/settings') {
+        saveChoices(checkSettings(body));
+        if (body.send !== undefined) { practice(); if (config.send !== 'auto') auto = null; }
+        return send(200, settings());
       }
       if (url.pathname === '/api/use-apify') { saveChoices({ apify: body.on === true }); return send(200, { on: body.on === true }); }
       if (url.pathname === '/api/apify-token') {
@@ -279,8 +336,12 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
         saveChoices({ apifyToken: body.token });
         return send(200, { token: body.token });
       }
+      if (url.pathname === '/api/notices') {
+        if (body.clear) db.exec('DELETE FROM notices'); else if (body.text) notice(body.text); else db.exec('UPDATE notices SET seen=1');
+        return send(200, { notices: notices() });
+      }
       if (url.pathname === '/api/auto-off') { auto = null; return send(200, { ok: true }); }
-      if (url.pathname === '/api/sheet') { writeSheet(); await openSheet(); return send(200, { ok: true }); }
+      if (url.pathname === '/api/sheet') { await openSheet(); return send(200, { again: !!config.sheetUrl }); }
       if (url.pathname === '/api/finish') {
         const busy = db.prepare(`SELECT count(*) n FROM jobs WHERE status IN ('approved','submitting','your_turn')`).get().n;
         if (busy && !body.force) return send(409, { error: `${busy} application(s) still being sent` });

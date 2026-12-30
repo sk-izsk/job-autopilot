@@ -4,15 +4,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Job applications</title>
 <style>
-:root { color-scheme: light dark; --bg: light-dark(#f6f7f5, #161917); --card: light-dark(#fff, #1f2421); --line: light-dark(#dde1dc, #333a35); --text: light-dark(#1c231e, #e8ece9); --dim: light-dark(#5b665e, #a0aaa3); --go: light-dark(#17663f, #4fbf86); --go-text: light-dark(#fff, #0c1a12); --warn: light-dark(#8a4b00, #f0b05a); }
+:root { color-scheme: light dark; --bg: light-dark(#f6f7f5, #161917); --card: light-dark(#fff, #1f2421); --line: light-dark(#dde1dc, #333a35); --text: light-dark(#1c231e, #e8ece9); --dim: light-dark(#5b665e, #a0aaa3); --go: light-dark(#17663f, #4fbf86); --go-text: light-dark(#fff, #0c1a12); --warn: light-dark(#8a4b00, #f0b05a); --must: light-dark(#b3261e, #ff8f85); --maybe: light-dark(#245a9c, #8fbdf5); }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template: auto 1fr / 340px 1fr; }
 header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
-#use-apify { display: flex; align-items: center; margin: 0; padding: 8px 0 8px 8px; } #use-apify + #apify { margin-left: -6px; } #use-apify:not(:has(:checked)) + #apify summary { opacity: .55; }
-#apify { position: relative; } #apify summary { border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; background: var(--card); }
-#apify ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; margin: 0; padding: 6px 14px; list-style: none; width: max-content; max-width: 90vw; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0005; }
-#apify li { padding: 6px 0; } #apify small { display: block; color: var(--dim); }
-#apify li button { display: block; width: 100%; text-align: left; border: 0; padding: 0; background: none; color: inherit; cursor: pointer; font: inherit; } #apify li button:hover, #apify li button:focus-visible { color: var(--go); }
 #work { flex-basis: 100%; display: grid; gap: 6px; } #work[hidden] { display: none; }
 #pct { font-size: 22px; } #work div { align-items: baseline; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; } progress { width: 100%; height: 8px; accent-color: var(--go); }
 h1 { font-size: 17px; margin: 0; } h2 { font-size: 21px; margin: 0; line-height: 1.25; } h3 { font-size: 15px; margin: 28px 0 8px; }
@@ -28,7 +23,7 @@ fieldset { border: 0; padding: 0; margin: 20px 0; } legend { font-weight: 600; p
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick { display: flex; gap: 10px; align-items: start; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; font-weight: 400; }
 .pick:has(:checked) { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); } .pick:has(:disabled) { opacity: .5; cursor: default; }
-.picks > label[for] { flex-basis: 100%; margin: 0; font-weight: 400; color: var(--dim); } .picks > input[type=number] { width: 100px; }
+.picks > label[for] { flex-basis: 100%; margin: 0; font-weight: 400; color: var(--dim); } .picks > input[type=number] { width: 100px; } .picks > p { flex-basis: 100%; margin: 0; } [hidden] { display: none !important; }
 .pick input[type] { flex: none; width: auto; accent-color: var(--go); margin: 4px 0 0; } .pick small { display: block; color: var(--dim); }
 ul.all { list-style: none; padding: 0; } ul.all li { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; } ul.all .pick { flex: 1; margin: 0; } ul.all .row { margin: 0; } ul.all .need { color: var(--warn); }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; } .two label { margin-top: 8px; }
@@ -43,31 +38,52 @@ button:disabled { opacity: .5; cursor: default; }
 input:not([type=checkbox]), textarea, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 textarea { min-height: 96px; resize: vertical; }
 label { display: block; margin: 14px 0 4px; font-weight: 550; } .need { color: var(--warn); font-weight: 400; }
+.q { border-left: 3px solid var(--line); padding-left: 14px; margin-top: 18px; } .q > label:first-child, .q legend { margin-top: 0; } .q .why { display: block; font-weight: 400; font-size: 14px; } .q fieldset { margin: 0; }
+.q.must { border-color: var(--must); } .q.maybe { border-color: var(--maybe); } .q.must .why { color: var(--must); } .q.maybe .why { color: var(--maybe); }
 label.check { display: flex; gap: 8px; font-weight: 400; align-items: start; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; align-items: center; }
 .msg { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 14px; margin: 14px 0; }
 pre { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-form.link { display: flex; gap: 6px; } form.link input { width: 220px; }
+form.link { display: flex; gap: 6px; align-items: start; } form.link textarea { min-height: 0; max-height: 160px; resize: none; field-sizing: content; overflow-wrap: anywhere; } 
+#notices { position: fixed; inset: 0 0 0 auto; width: min(420px, 100vw); height: 100vh; margin: 0; padding: 8px 20px 40px; overflow: auto; border: 0; border-left: 1px solid var(--line); background: var(--bg); color: var(--text); box-shadow: 0 0 40px #0004; }
+#notices .row { position: sticky; top: -8px; margin: 0; padding: 12px 0; background: var(--bg); } #notices h2 { flex: 1; } #notices ul { list-style: none; margin: 0; padding: 0; } #notices li { padding: 10px 0 10px 12px; border-left: 3px solid transparent; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } #notices li.unread { border-left-color: var(--go); } #notices small { display: block; color: var(--dim); } #notices li button { margin-top: 6px; }
+#bell.unread { border-color: var(--go); font-weight: 600; }
 #toast { position: fixed; right: 20px; bottom: 20px; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 8px; max-width: 420px; } #toast:empty { display: none; }
 @media (max-width: 800px) { body { grid-template: auto 38vh 1fr / 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
-@media (max-width: 800px) { #apify ul { right: auto; left: 0; } }
 .last { margin-top: 6px; } .last button { padding: 3px 10px; }
 header { flex-wrap: wrap; } #info { white-space: nowrap; }
 @media (max-width: 800px) { #info { white-space: normal; } }
+.wide { overflow-x: auto; margin: 20px 0; } main > .wide { max-width: 980px; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } caption { text-align: left; font-weight: 600; margin-bottom: 6px; }
+th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; } th { font-size: 13px; color: var(--dim); } th:first-child, td:first-child { text-align: left; white-space: normal; }
+.home { padding-top: 6vh; } .home h2 { font-size: 28px; text-wrap: balance; } .home button.go { font-size: 17px; padding: 12px 26px; } .home .row { margin: 22px 0; }
+body.alone { grid-template: auto 1fr / 1fr; } body.alone nav, body.alone form.link { display: none; } body.alone .set { margin: 8px auto 0; }
+header button { padding: 7px 12px; } header form.link textarea { width: 170px; } header form.link:focus-within textarea, header form.link textarea:not(:placeholder-shown) { width: 340px; }
+.opt .stack { display: grid; } .opt .picks button[aria-pressed=true] { border-color: var(--go); }
+.set { max-width: 880px; display: grid; gap: 20px; } .set > header { all: unset; display: flex; justify-content: space-between; align-items: center; gap: 12px; position: sticky; top: -24px; z-index: 2; background: var(--bg); padding: 10px 0; } .saving { display: flex; align-items: center; gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; } .card h3 { margin: 0; font-size: 17px; } .card h3 + p { margin: 2px 0 0; color: var(--dim); }
+.opt { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); gap: 6px 24px; padding: 16px 0; border-top: 1px solid var(--line); align-items: start; } .card h3 + p + .opt, .card h3 + .opt { margin-top: 14px; } .opt:last-child { padding-bottom: 0; }
+.opt > div:first-child strong { display: block; font-weight: 600; } .opt > div:first-child small { color: var(--dim); display: block; } .opt input[type=number] { width: 92px; } .opt .pick { background: var(--bg); } .opt .picks { align-items: center; }
+.ai { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr) minmax(100px, .8fr); gap: 8px; } .ai label { margin: 0; font-size: 13px; font-weight: 400; color: var(--dim); display: grid; gap: 3px; align-content: start; } .ai select, .ai input { color: var(--text); font-size: 15px; background: var(--bg); min-width: 0; } .ai small { grid-column: 1 / -1; color: var(--dim); }
+.share { margin-top: 8px; font-size: 13px; } .share progress { display: block; height: 5px; margin-top: 4px; }
+.backup { margin-top: 10px; } .backup summary { color: var(--dim); font-size: 14px; } .backup > div { margin-top: 8px; }
+@media (max-width: 1000px) { .opt { grid-template-columns: 1fr; } } @media (max-width: 620px) { .ai { grid-template-columns: 1fr; } }
+main [aria-pressed=true] { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); }
 </style>
 <header>
   <h1>Job applications</h1><span id="info" role="status"></span>
-  <form class="link"><input type="url" required placeholder="Paste a job link" aria-label="Job link"><button>Add</button></form>
+  <form class="link"><textarea rows="1" required placeholder="Paste job links" aria-label="Job links, separated by commas or new lines"></textarea><button>Add</button></form>
   <button id="stop-auto" hidden>Stop sending</button>
-  <button id="new" hidden>Find new jobs</button>
-  <label id="use-apify" title="Untick to search without Apify"><input type="checkbox" checked aria-label="Use Apify for searching"></label>
-  <details id="apify"><summary>Apify</summary><ul></ul></details>
-  <button id="sheet">Open spreadsheet</button>
+  <button id="new" hidden>Home</button>
+  <button id="settings">Settings</button>
+  <button id="usage">Token use</button>
+  <button id="sheet">Google Sheet</button>
+  <button id="bell" popovertarget="notices">Notifications</button>
   <button id="finish">Finish and close</button>
   <div id="work" hidden><div><span><strong id="pct"></strong> <span id="step"></span></span><span id="time" class="dim"></span></div><progress aria-labelledby="step"></progress></div>
 </header>
 <nav aria-label="Jobs"><div id="top"><input type="search" id="find" placeholder="Search all days" aria-label="Search all days"><div class="day"><input type="date" id="day" aria-label="Show jobs added on"><button type="button" id="any-day">All days</button></div></div><div id="list"></div></nav><main><p class="dim">Pick a job on the left.</p></main>
+<aside id="notices" popover aria-label="Notifications"><div class="row"><h2>Notifications</h2><button type="button" id="clear">Clear all</button><button type="button" popovertarget="notices">Close</button></div><ul></ul></aside>
 <div id="toast" role="alert"></div>
 <script>
 const TOKEN = '__TOKEN__', $ = s => document.querySelector(s);
@@ -76,34 +92,20 @@ const GROUPS = [['needs_you', 'Needs your answer'], ['your_turn', 'Finish in the
 // A written job without a form I can fill is yours to send.
 const byHand = j => j.status === 'manual' || (j.status === 'ready' && !j.canSubmit), place = j => byHand(j) ? 'manual' : j.status;
 // The open job is in the address (#717), so a reload, a bookmark and the Back button all return to it.
-const fromAddress = () => { const h = location.hash.slice(1); return h === 'all' ? h : Number(h) || null; };
+const fromAddress = () => { const h = location.hash.slice(1); return ['all', 'usage', 'settings'].includes(h) ? h : Number(h) || null; };
 let jobs = [], current = fromAddress(), shown = '', timer;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
-function toast(t) { $('#toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('#toast').textContent = '', 7000); }
+// Every message also stays in the drawer, unless it only confirms a click or the program already kept it.
+function toast(t, keep = true) { if (keep) api('/api/notices', { text: t }).catch(() => {}); $('#toast').textContent = t; clearTimeout(timer); timer = setTimeout(() => $('#toast').textContent = '', 7000); }
 async function api(path, body) {
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-token': TOKEN, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   const d = await r.json(); if (!r.ok) throw Object.assign(new Error(d.error), { code: r.status }); return d;
 }
 async function act(name, body = {}) { try { await api(`/api/jobs/${current}/${name}`, body); shown = ''; } catch (e) { toast(e.message); } await refresh(); }
 const btn = (text, fn, cls = '') => el('button', { type: 'button', textContent: text, className: cls, onclick: async e => { e.target.disabled = true; try { await fn(); } finally { e.target.disabled = false; } } });
-const copy = get => btn('Copy', async () => { await navigator.clipboard.writeText(get()); toast('Copied'); });
+const copy = get => btn('Copy', async () => { await navigator.clipboard.writeText(get()); toast('Copied', false); });
 
 const mins = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-async function showApify() {
-  let all, on; try { ({ on, tokens: all } = await api('/api/apify')); $('#use-apify input').checked = on; } catch { all = null; }
-  const day = d => new Date(d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
-  const used = all?.find(t => t.inUse), money = t => t.problem || `$${t.left.toFixed(2)} left`;
-  $('#apify summary').textContent = on === false ? 'Apify: off' : !all ? 'Apify: could not check' : !all.length ? 'Apify: no token' : used ? `Apify ${used.token}: ${money(used)}` : 'Apify: every token rejected';
-  $('#apify ul').replaceChildren(...(all || []).map(t => el('li', {}, el('button', { type: 'button', textContent: `Token ${t.token}${t.inUse ? ' (in use)' : ''}: ${money(t)}`, onclick: async e => {
-    e.currentTarget.disabled = true;
-    try { await api('/api/apify-token', { token: t.token }); $('#apify').open = false; await showApify(); } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
-  }}), t.problem ? null : el('small', { textContent: `of $${t.total}, resets ${day(t.resets)}` }))));
-  if (!all || all.some(t => t.problem === 'could not check')) setTimeout(showApify, 20_000);
-}
-document.addEventListener('click', e => { if (!$('#apify').contains(e.target)) $('#apify').open = false; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#apify').open = false; });
-$('#use-apify input').onchange = async e => { const on = e.target.checked; try { await api('/api/use-apify', { on }); toast(on ? 'Apify is on' : 'Apify is off. LinkedIn, Google and Hiring Cafe are skipped; the free sources still run.'); } catch (err) { toast(err.message); } showApify(); };
-showApify(); setInterval(showApify, 300_000);
 let work = null, busy = false;
 function tick() { if (work) $('#time').textContent = [work.left > 60_000 && `about ${Math.round(work.left / 60_000)} min left`, work.since && `running ${mins(Date.now() - work.since)}`].filter(Boolean).join(' · '); }
 function showWork(d, writing) {
@@ -135,16 +137,29 @@ const onDay = j => day === '' || !j.day || j.day === (day ?? today()) || NOW.inc
 $('#day').onchange = e => { day = e.target.value || null; $('nav').scrollTop = 0; refresh(); };
 $('#any-day').onclick = () => { day = day === '' ? null : ''; $('nav').scrollTop = 0; refresh(); };
 const dayName = d => new Date(`${d}T12:00`).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+let newest = null, listed = '';
+function showNotices(all = []) {
+  const box = $('#notices'), open = box.matches(':popover-open'), unread = all.filter(n => !n.seen).length;
+  $('#bell').textContent = unread ? `Notifications (${unread})` : 'Notifications'; $('#bell').classList.toggle('unread', unread > 0);
+  if (newest !== null && all[0]?.id > newest && !open && !$('#toast').textContent) toast(all[0].text, false);
+  newest = all[0]?.id ?? 0;
+  const key = all.map(n => n.id).join(); if (key === listed) return; listed = key;
+  $('#clear').hidden = !all.length;
+  $('#notices ul').replaceChildren(...(all.length ? all.map(n => el('li', { className: n.seen ? '' : 'unread' }, el('small', { textContent: new Date(`${n.at.replace(' ', 'T')}Z`).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }), n.text, jobs.some(j => j.id === n.job_id) ? el('div', {}, btn('Open the job', () => { box.hidePopover(); return go(n.job_id); })) : null)) : [el('li', { className: 'dim', textContent: 'Nothing yet. Alerts from searches and applications stay here.' })]));
+}
+// Seen once you close the drawer, so the new ones stay marked while you read.
+$('#notices').addEventListener('toggle', async e => { if (e.newState === 'closed') { await api('/api/notices', {}).catch(() => {}); listed = ''; refresh(); } });
+$('#clear').onclick = async () => { await api('/api/notices', { clear: true }); refresh(); };
 async function refresh() {
   let d; try { d = await api('/api/jobs'); } catch (e) { work = null; $('#work').hidden = true; $('#info').textContent = e.code ? e.message : 'Stopped. Run jobpilot in the terminal to start again.'; return; }
-  jobs = d.jobs;
-  if (current && current !== 'all' && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
+  jobs = d.jobs; showNotices(d.notices);
+  if (current && !['all', 'usage', 'settings'].includes(current) && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
   if (current !== fromAddress()) history.pushState(null, '', current ? `#${current}` : location.pathname);
   if (document.activeElement !== $('#day')) $('#day').value = day ?? today();
   $('#any-day').textContent = day === '' ? 'Today' : 'All days'; $('#any-day').setAttribute('aria-pressed', day === '');
   const n = s => jobs.filter(j => place(j) === s && onDay(j)).length;
   showWork(d, n('preparing'));
-  $('#info').textContent = `${d.practice ? 'PRACTICE: nothing is sent. ' : d.auto ? 'AUTOMATIC: complete applications are sent by themselves. ' : ''}${d.running ? `Finding and writing with ${{ claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' }[d.engine]}... ` : ''}${n('ready')} ready, ${n('manual')} to apply yourself, ${n('needs_you') + n('needs_jd') + n('your_turn')} need you, ${n('submitted')} applied`;
+  $('#info').textContent = `${d.practice ? 'PRACTICE: nothing is sent. ' : d.auto ? 'AUTOMATIC: complete applications are sent by themselves. ' : ''}${d.running ? `Finding and writing... ` : ''}${n('ready')} ready, ${n('manual')} to apply yourself, ${n('needs_you') + n('needs_jd') + n('your_turn')} need you, ${n('submitted')} applied`;
   const seen = new Set(), nav = $('nav'), top = nav.scrollTop, focused = $('#list').contains(document.activeElement) && document.activeElement.dataset.id;
   const all = complete().length ? [el('button', { className: 'go', textContent: `Send all complete (${complete().length})`, onclick: () => { current = 'all'; shown = ''; refresh(); } })] : [];
   const plain = t => (t || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase(), words = plain($('#find').value).split(/\s+/).filter(Boolean);
@@ -156,9 +171,9 @@ async function refresh() {
   });
   $('#list').replaceChildren(...all, ...rows, ...(rows.length ? [] : [el('p', { className: 'dim', textContent: words.length ? 'No job matches.' : 'No jobs from this day.' })]), ...elsewhere(words));
   nav.scrollTop = top; if (focused) nav.querySelector(`[data-id="${focused}"]`)?.focus();
-  busy = d.running;
+  busy = d.running; document.body.classList.toggle('alone', current === 'settings'); $('#settings').hidden = current === 'settings';
   $('#new').hidden = !current || busy; $('#stop-auto').hidden = !d.auto;
-  const j = jobs.find(j => j.id === current), key = j ? [j.id, j.status, j.message, j.emailStatus, j.outcome, j.email_to, j.looking].join('|') : current === 'all' ? `all ${complete().map(j => j.id)}` : `start ${busy}`;
+  const j = jobs.find(j => j.id === current), key = j ? [j.id, j.status, j.message, j.emailStatus, j.outcome, j.email_to, j.looking].join('|') : current === 'all' ? `all ${complete().map(j => j.id)}` : current === 'settings' ? 'settings' : current === 'usage' ? `usage ${span} ${Math.floor(Date.now() / 15_000)}` : `start ${busy}`;
   if (key !== shown) { shown = key; draw(j); } // redraw only on real changes, so typing is never lost
 }
 
@@ -170,10 +185,17 @@ function elsewhere(words) {
   return days.length ? [el('p', { className: 'dim', textContent: 'Still open from other days' }), ...days.map(d => { const b = el('button', { textContent: `${dayName(d)} (${open[d]})`, onclick: () => { day = d; $('nav').scrollTop = 0; refresh(); } }); b.dataset.id = d; return b; })] : [];
 }
 function field(q) {
-  const id = 'q' + Math.random().toString(36).slice(2), hint = q.value ? '' : q.why || (q.required ? 'Needs your answer' : '');
-  const label = el('label', { htmlFor: id, textContent: q.label + (q.required && !/[*✱]\s*$/.test(q.label) ? ' *' : '') });
-  if (hint) label.append(el('span', { className: 'need', textContent: `  ${hint}` }));
-  if (q.type === 'checkbox') { const c = el('input', { type: 'checkbox', id, checked: q.value === 'yes' }); return { key: q.key, get: () => c.checked ? 'yes' : '', node: el('label', { className: 'check' }, c, q.label, el('span', { className: 'need', textContent: q.required ? 'Required, only you can tick this' : '' })) }; }
+  const f = plainField(q), hint = q.value ? '' : q.why || (q.type === 'checkbox' && q.required ? 'only you can tick this' : q.required ? 'needs your answer' : '');
+  // Red is required, blue is optional, and the word says it too. An answered question stays grey.
+  const box = el('div', { className: `q ${q.value ? '' : q.required ? 'must' : 'maybe'}` }, f.node), show = () => { const done = !!f.get(); box.classList.toggle('must', !done && q.required); box.classList.toggle('maybe', !done && !q.required); why.hidden = done; };
+  const why = el('span', { className: 'why', hidden: !!q.value, textContent: /^(required|optional)\b/i.test(hint) ? hint : `${q.required ? 'Required' : 'Optional'}${hint ? `: ${hint}` : ''}` });
+  (f.node.querySelector('legend') || (f.node.matches('label') ? f.node : f.node.querySelector('label'))).append(why);
+  box.oninput = box.onchange = show;
+  return { ...f, node: box };
+}
+function plainField(q) {
+  const id = 'q' + Math.random().toString(36).slice(2), label = el('label', { htmlFor: id, textContent: q.label + (q.required && !/[*✱]\s*$/.test(q.label) ? ' *' : '') });
+  if (q.type === 'checkbox') { const c = el('input', { type: 'checkbox', id, checked: q.value === 'yes' }); return { key: q.key, get: () => c.checked ? 'yes' : '', node: el('label', { className: 'check' }, c, el('span', {}, q.label)) }; }
   if (q.type === 'checkboxes') { const v = q.value.split('\n'), cs = q.options.map(o => el('input', { type: 'checkbox', value: o, checked: v.includes(o) })); return { key: q.key, get: () => cs.filter(c => c.checked).map(c => c.value).join('\n'), node: el('fieldset', {}, el('legend', { textContent: q.label }), ...cs.map(c => el('label', { className: 'check' }, c, c.value))) }; }
   let input;
   if (q.options.length) {
@@ -181,14 +203,13 @@ function field(q) {
     input.value = q.options.find(o => o.toLowerCase() === q.value.toLowerCase()) || '';
   } else input = el(q.type === 'textarea' ? 'textarea' : 'input', { id, value: q.value });
   // Answers that can differ per country or employer are only suggested. You decide.
-  const last = q.last && !q.value ? el('div', { className: 'last dim' }, `Last time (${q.last.from}): ${q.last.answer} `, btn('Use this', () => { input.value = q.options.find(o => o.toLowerCase() === q.last.answer.toLowerCase()) || q.last.answer; })) : null;
+  const last = q.last && !q.value ? el('div', { className: 'last dim' }, `Last time (${q.last.from}): ${q.last.answer} `, btn('Use this', () => { input.value = q.options.find(o => o.toLowerCase() === q.last.answer.toLowerCase()) || q.last.answer; input.dispatchEvent(new Event('input', { bubbles: true })); })) : null;
   const node = el('div', {}, label, input); if (last) node.append(last);
   return { key: q.key, get: () => input.value, node };
 }
 
-const NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' };
+const NAMES = { claude: 'Claude', codex: 'ChatGPT (Codex)', gemini: 'Gemini', opencode: 'OpenCode' };
 const pick = (type, name, value, checked, title, note, disabled = false) => el('label', { className: 'pick' }, el('input', { type, name, value, checked, disabled }), el('span', {}, title, note ? el('small', { textContent: note }) : null));
-const group = (title, ...kids) => el('fieldset', {}, el('legend', { textContent: title }), el('div', { className: 'picks' }, ...kids));
 const complete = () => jobs.filter(j => j.complete && onDay(j));
 function drawAll(m) {
   const rows = complete().map(j => {
@@ -198,56 +219,125 @@ function drawAll(m) {
   });
   const go = btn('', async () => {
     const ids = rows.filter(r => r.box.checked).map(r => Number(r.box.value));
-    if (!ids.length) return toast('Tick at least one job');
-    try { const r = await api('/api/send-all', { ids }); current = null; shown = ''; toast(`Sending ${r.sending}, one at a time.${r.failed.length ? ` Not sent: ${r.failed.join('; ')}` : ''}`); await refresh(); } catch (e) { toast(e.message); }
+    if (!ids.length) return toast('Tick at least one job', false);
+    try { const r = await api('/api/send-all', { ids }); current = null; shown = ''; toast(`Sending ${r.sending}. A window that needs you stays open.${r.failed.length ? ` Not sent: ${r.failed.join('; ')}` : ''}`); await refresh(); } catch (e) { toast(e.message); }
   }, 'go');
   const count = () => { const n = rows.filter(r => r.box.checked).length; go.textContent = `Send ${n} application${n === 1 ? '' : 's'}`; };
   for (const r of rows) r.box.onchange = count; count();
   m.replaceChildren(el('h2', { textContent: 'Send all complete applications' }), el('p', { textContent: 'Every required question is answered. Untick any you do not want. Jobs that include an agreement start unticked: tick them if you accept it.' }), el('ul', { className: 'all' }, ...rows.map(r => r.node)), el('div', { className: 'row' }, go));
 }
-$('#stop-auto').onclick = async () => { await api('/api/auto-off', {}); toast('Automatic sending is off'); refresh(); };
+$('#stop-auto').onclick = async () => { await api('/api/auto-off', {}); toast('Automatic sending is off', false); refresh(); };
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, stopped = m => m.replaceChildren(el('p', { className: 'dim', textContent: 'This page is newer than the program. Press Finish and close, then run jobpilot again.' }));
+const enough = o => o.scored.filter(j => o.profiles.includes(j.profile) && j.score >= (j.own ?? o.minScore) && (!j.us || o.usRemote)).length;
+const go = page => { current = page; shown = ''; return refresh(); };
+// The home page: one button. Everything else follows the Settings page.
 async function drawStart(m) {
-  if (busy) return m.replaceChildren(el('h2', { textContent: 'Working on it' }), el('p', { textContent: 'Applications appear on the left as they are ready. You can review the first ones while the rest are written.' }));
-  let o; try { o = await api('/api/options'); } catch { return m.replaceChildren(el('p', { className: 'dim', textContent: 'Pick a job on the left. To start a new run, press Finish and close, then run jobpilot again.' })); }
+  if (busy) return m.replaceChildren(el('div', { className: 'home' }, el('h2', { textContent: 'Working on it' }), el('p', { textContent: 'Applications appear on the left as they are ready. You can review the first ones while the rest are written.' })));
+  let o; try { o = await api('/api/settings'); } catch { return stopped(m); }
   if (current || busy) return;
-  const form = el('form'), val = n => form.querySelector(`[name=${n}]:checked`)?.value, kinds = () => [...form.querySelectorAll('[name=profile]:checked')].map(c => c.value);
-  const models = el('div'), found = p => `${o.waiting[p].scored} ready to write, ${o.waiting[p].fresh} not scored yet`, limits = [3, 10, 20, 30, 50], many = el('input', { type: 'number', id: 'limit', min: 1, max: 200, step: 1, required: true, value: o.limit });
-  const estimate = el('p', { className: 'dim' }), go = el('button', { className: 'go', textContent: 'Start' }), problem = el('p', { className: 'need' }); problem.setAttribute('role', 'alert');
-  const level = (e, name, title, note) => {
-    const id = `${name}-model`, list = e.models.includes(e[name].model) || !e.models.length ? e.models : [e[name].model, ...e.models];
-    const model = list.length ? el('select', { id, name: id }, ...list.map(v => el('option', { value: v, textContent: v }))) : el('input', { id, name: id, placeholder: 'Your default model' }); model.value = e[name].model;
-    const effort = el('select', { id: `${name}-effort`, name: `${name}-effort` }, ...o.efforts.map(v => el('option', { value: v, textContent: v || 'default' }))); effort.value = e[name].effort;
-    return el('div', {}, el('strong', { textContent: title }), el('div', { className: 'dim', textContent: note }), el('label', { htmlFor: id, textContent: 'Model' }), model, el('label', { htmlFor: `${name}-effort`, textContent: 'Effort' }), effort);
+  const problem = el('div', { className: 'msg', hidden: true }), good = enough(o), old = Object.values(o.waiting).reduce((n, w) => n + w.fresh, 0); problem.setAttribute('role', 'alert');
+  const start = (run, again) => async () => {
+    problem.hidden = true;
+    try { const r = await api('/api/start', { run, again }); if (r.notes.length) toast(r.notes.join(' ')); await refresh(); }
+    catch (e) { problem.replaceChildren(el('p', { textContent: e.message }), btn('Open settings', () => go('settings'))); problem.hidden = false; }
   };
-  const showModels = () => { const e = o.engines.find(x => x.name === val('engine')); if (e) models.replaceChildren(el('div', { className: 'two' }, level(e, 'light', 'Simple work', 'First look, web lookups'), level(e, 'strong', 'Important work', 'Scoring, resumes, cover letters'))); };
-  const update = () => {
-    const n = Number(many.value) || 1, min = Math.round((val('search') === 'yes' ? 15 : 0) + 5 + Math.ceil(n / 2) * 5.5), time = min < 60 ? `${min} minutes` : `${Math.floor(min / 60)} h ${min % 60} min`;
-    const next = o.switchTo.filter(x => x !== val('engine')).map(x => NAMES[x])[0];
-    estimate.textContent = `Up to ${n} applications, roughly ${time}. ${next ? `If ${NAMES[val('engine')]} hits its limit, ${next} continues.` : ''}`;
-    go.textContent = val('mode') === 'practice' ? 'Start practice run' : val('mode') === 'auto' ? 'Start and send automatically' : 'Start';
-  };
-  form.append(el('h2', { textContent: 'Find new jobs and apply' }),
-    group('Which jobs?', pick('checkbox', 'profile', 'engineering', o.profiles.includes('engineering'), 'Developer', found('engineering')), pick('checkbox', 'profile', 'support', o.profiles.includes('support'), 'Tech support', found('support'))),
-    group('Search?', pick('radio', 'search', 'yes', o.search, 'Search for new jobs', 'About 15 minutes, then the best of all'), pick('radio', 'search', 'no', !o.search, 'Use jobs already found', 'Skips the search')),
-    group('Include US remote jobs?', pick('checkbox', 'usRemote', 'yes', o.usRemote, 'Yes, include them', 'Untick for jobs open to Canada or worldwide only')),
-    group('How many applications?', el('label', { htmlFor: 'limit', textContent: 'Type any number up to 200, or tap one' }), many, ...limits.map(n => btn(String(n), () => { many.value = n; update(); }))),
-    group('Which AI?', ...o.engines.map(e => pick('radio', 'engine', e.name, e.name === o.engine, NAMES[e.name], e.installed ? '' : 'Not installed', !e.installed))),
-    el('details', {}, el('summary', { textContent: 'Models and effort (optional)' }), models),
-    group('Send for real?', pick('radio', 'mode', 'auto', false, 'Automatic', 'Sends every complete one by itself, also those already ready. Leaves you only missing answers, agreements, CAPTCHAs and sites I cannot fill'), pick('radio', 'mode', 'real', !o.practice, 'Ask me first', 'Sends only after you approve'), pick('radio', 'mode', 'practice', o.practice, 'Practice', 'Fills forms, never sends')),
-    estimate, el('div', { className: 'row' }, go), problem);
-  many.oninput = () => update();
-  form.onchange = e => { if (e.target.name === 'engine') showModels(); update(); };
-  form.onsubmit = async e => {
-    e.preventDefault(); problem.textContent = '';
-    if (!kinds().length) { problem.textContent = 'Choose at least one kind of job.'; return; }
-    if (!val('engine')) { problem.textContent = 'Choose an AI.'; return; }
-    const lv = n => ({ model: form.elements[`${n}-model`].value.trim(), effort: form.elements[`${n}-effort`].value });
-    go.disabled = true; go.textContent = 'Starting...';
-    try { await api('/api/start', { engine: val('engine'), light: lv('light'), strong: lv('strong'), profiles: kinds(), limit: Number(many.value), search: val('search') === 'yes', usRemote: val('usRemote') === 'yes', auto: val('mode') === 'auto', practice: val('mode') === 'practice' }); await refresh(); }
-    catch (err) { problem.textContent = err.message; go.disabled = false; update(); }
-  };
-  m.replaceChildren(form); showModels(); update();
+  const kinds = o.profiles.map(p => ({ engineering: 'developer', support: 'tech support' })[p]).join(' and '), send = { ask: 'You approve each one before it is sent.', auto: 'Complete ones are sent by themselves.', practice: 'Practice: nothing is sent.' }[o.send];
+  m.replaceChildren(el('div', { className: 'home' }, el('h2', { textContent: 'Find new jobs and apply' }),
+    el('p', { textContent: `Looks for ${kinds} jobs and writes up to ${plural(o.limit, 'application')} for those scoring ${o.minScore} or more. ${send}` }),
+    el('div', { className: 'row' }, btn('Find new jobs', start('full'), 'go')), problem,
+    el('p', { className: 'dim', textContent: 'Or without a new search:' }),
+    el('div', { className: 'row' }, good ? btn(`Write the next batch (${good} waiting)`, start('write')) : null, old ? btn(`Score older jobs (${old})`, start('older')) : null),
+    o.recent ? el('p', { className: 'dim' }, `${plural(o.recent, 'source was', 'sources were')} searched in the last few hours and will be skipped. `, btn('Search them again anyway', start('full', true))) : null,
+    o.last ? el('p', { className: 'dim', textContent: `Last run: ${o.last}` }) : null));
 }
+
+// ---------- Settings ----------
+const ABOUT = { firstLook: 'Reads the title and first lines of new jobs', ranking: 'Reads the whole posting and gives the score', webSearch: 'Finds the employer\'s own page and email domain', companyResearch: 'Writes a short note about the company', writing: 'Resume, cover letter and answers. Employers read this one' };
+// Rough share of a run's tokens, estimated for 20 applications. The Token use page has the real numbers.
+const SHARE = { writing: [60, 'Most tokens: about 60%'], companyResearch: [27, 'Second most: about 27%'], ranking: [8, 'Few tokens: about 8%'], firstLook: [5, 'Few tokens: about 5%'], webSearch: [1, 'Least tokens: only runs when needed'] };
+const share = t => SHARE[t] ? el('div', { className: 'share' }, el('span', { textContent: SHARE[t][1] }), el('progress', { max: 100, value: SHARE[t][0], ariaHidden: 'true' })) : null;
+const card = (title, note, ...kids) => { const h = el('h3', { textContent: title }), c = el('section', { className: 'card' }, h, el('p', { textContent: note }), ...kids); c.setAttribute('aria-label', title); return c; };
+const opt = (title, note, ...kids) => { const box = el('div', { className: 'picks' }, ...kids), o = el('div', { className: 'opt' }, el('div', {}, el('strong', { textContent: title }), note ? el('small', { textContent: note }) : null), box); box.setAttribute('role', 'group'); box.setAttribute('aria-label', title); return o; };
+/** Provider, model and effort for one step. Calls `changed` with the new choice. */
+function chooser(engines, value, changed, what) {
+  const node = el('div', { className: 'ai' }), x = { ...value };
+  const labelled = (text, ...kids) => { const l = el('label', {}, text, ...kids); kids[0].setAttribute('aria-label', `${what}: ${text}`); return l; };
+  const draw = focus => {
+    const e = engines.find(e => e.name === x.engine), m = e.models.find(m => m.id === x.model);
+    const provider = el('select', { onchange: () => { x.engine = provider.value; const first = engines.find(e => e.name === x.engine).models[0]; x.model = first?.id || ''; fit(); draw(0); changed({ ...x }); } }, ...engines.map(e => el('option', { value: e.name, textContent: NAMES[e.name] + (e.installed ? '' : ' (not installed)'), disabled: !e.installed && e.name !== x.engine })));
+    provider.value = x.engine;
+    const model = el('select', { onchange: () => { if (model.value === '\n') return other(); x.model = model.value; fit(); draw(1); changed({ ...x }); } });
+    const fill = words => {
+      const groups = new Map(), at = m => !m.provider ? '' : /^(lmstudio|ollama)$/.test(m.provider) && m.local ? `On your own computer: ${m.provider}` : m.local ? `Local server, may forward to the cloud: ${m.provider}` : m.provider === 'opencode-go' ? 'OpenCode Go' : m.provider;
+      for (const m of e.models) if (m.id === x.model || words.every(w => `${m.id} ${m.name || ''}`.toLowerCase().includes(w))) groups.set(at(m), [...(groups.get(at(m)) || []), m]);
+      const rank = t => t.startsWith('On your') ? 0 : t === 'OpenCode Go' ? 1 : t.startsWith('Local') ? 2 : 3;
+      const line = m => el('option', { value: m.id, textContent: (m.name || m.id) + (m.free ? ' (free)' : '') + (x.engine === 'claude' && /^[a-z]+$/.test(m.id) ? ' (always the newest)' : '') });
+      model.replaceChildren(...(m || !x.model ? [] : [el('option', { value: x.model, textContent: x.model })]), ...(x.model ? [] : [el('option', { value: '', textContent: 'Your default model' })]),
+        ...[...groups].sort((a, b) => rank(a[0]) - rank(b[0])).flatMap(([t, ms]) => t ? [el('optgroup', { label: t }, ...ms.map(line))] : ms.map(line)), el('option', { value: '\n', textContent: 'Another model...' }));
+      model.value = x.model;
+    };
+    const other = () => { const t = el('input', { value: x.model, placeholder: 'Exact model name', onchange: () => { x.model = t.value.trim(); fit(); draw(1); changed({ ...x }); } }); t.setAttribute('aria-label', `${what}: exact model name`); model.replaceWith(t); t.select(); };
+    fill([]);
+    const search = e.models.length > 40 ? el('input', { type: 'search', placeholder: `Filter these ${e.models.length} models`, oninput: () => fill(search.value.toLowerCase().split(/\s+/).filter(Boolean)) }) : null; search?.setAttribute('aria-label', `${what}: search models`);
+    const levels = m ? m.efforts : ['low', 'medium', 'high', 'xhigh', 'max'], effort = el('select', { disabled: !levels.length && !x.effort, onchange: () => { x.effort = effort.value; changed({ ...x }); } }, ...['', ...new Set([...levels, x.effort].filter(Boolean))].map(v => el('option', { value: v, textContent: v || 'default' }))); effort.value = x.effort;
+    const hints = [m?.free && 'Free models may keep what you send, and that includes your resume.', m?.context && m.context < 80_000 && /^(Writing|Your AI)/.test(what) && 'Writing needs a model that can read about 80,000 tokens. This one is too small.'].filter(Boolean);
+    node.replaceChildren(labelled('Provider', provider), labelled('Model', ...[model, search].filter(Boolean)), labelled('Effort', effort), ...hints.map(t => el('small', { textContent: t })));
+    if (focus !== undefined) [provider, model][focus].focus();
+  };
+  const fit = () => { const m = engines.find(e => e.name === x.engine).models.find(m => m.id === x.model); if (m && !m.efforts.includes(x.effort)) x.effort = m.efforts.includes('medium') ? 'medium' : ''; };
+  draw(); return node;
+}
+async function drawSettings(m) {
+  m.replaceChildren(el('p', { className: 'dim', textContent: 'Loading your settings...' }));
+  let o, engines; try { [o, { engines }] = await Promise.all([api('/api/settings'), api('/api/models')]); } catch { return stopped(m); }
+  if (!o.simple) return stopped(m);
+  if (current !== 'settings') return;
+  const state = el('span', { className: 'dim', textContent: 'Changes save by themselves' }), waiting = el('p', { className: 'dim' }); state.setAttribute('role', 'status');
+  const count = () => { waiting.textContent = `${plural(enough(o), 'waiting job scores', 'waiting jobs score')} high enough now.${Object.entries(o.ownCutoffs || {}).map(([k, v]) => ` ${k[0].toUpperCase()}${k.slice(1)} jobs count from ${v}.`).join('')}`; };
+  const save = async change => { state.className = 'dim'; state.textContent = 'Saving...'; try { o = await api('/api/settings', change); state.textContent = 'Saved'; count(); return true; } catch (e) { state.className = 'need'; state.textContent = `Not saved: ${e.message}`; toast(e.message); } };
+  const number = (key, label, min, max, quick) => { const i = el('input', { type: 'number', min, max, value: o[key], onchange: () => save({ [key]: i.value === '' ? null : Number(i.value) }) }); i.setAttribute('aria-label', label); const all = quick.map(n => btn(String(n), () => { i.value = n; mark(); return save({ [key]: n }); })), mark = () => all.forEach((b, k) => b.setAttribute('aria-pressed', Number(i.value) === quick[k])); i.oninput = mark; mark(); return [i, ...all]; };
+  // Changes already save by themselves. This sends the whole page once more, so a value that was refused is noticed.
+  const all = () => { const n = l => { const v = m.querySelector(`[aria-label="${l}"][type=number]`).value; return v === '' ? null : Number(v); }; return { profiles: [...m.querySelectorAll('[name=profile]:checked')].map(c => c.value), usRemote: m.querySelector('[name=usRemote]').checked, sheetUrl: sheet.value, send: m.querySelector('[name=send]:checked').value, limit: n('Applications per run'), minScore: n('Lowest score'), simple: o.simple, advanced: o.advanced, steps: o.steps }; };
+  const saveAll = btn('Save', async () => { if (await save(all())) toast('✓ Settings saved. The next run uses them.', false); }, 'go');
+  const kind = (value, title) => { const p = pick('checkbox', 'profile', value, o.profiles.includes(value), title); p.onchange = () => save({ profiles: [...m.querySelectorAll('[name=profile]:checked')].map(c => c.value) }); return p; };
+  const us = pick('checkbox', 'usRemote', 'yes', o.usRemote, 'Include them'); us.onchange = e => save({ usRemote: e.target.checked });
+  const sheet = el('input', { type: 'url', placeholder: 'https://docs.google.com/spreadsheets/d/...', value: o.sheetUrl || '', onchange: () => save({ sheetUrl: sheet.value }) }); sheet.setAttribute('aria-label', 'Link to your Google Sheet');
+  const send = (value, title, note) => { const p = pick('radio', 'send', value, o.send === value, title, note); p.onchange = () => save({ send: value }); return p; };
+  const step = task => {
+    const now = () => o.steps[task], put = change => save({ steps: { [task]: { ...now(), ...change } } }), name = o.stepNames[task], back = el('div'), title = el('summary');
+    const says = b => { title.textContent = b ? `Backup: ${NAMES[b.engine]}, ${b.model || 'default model'}` : 'No backup'; };
+    const drawBack = b => { says(b); back.replaceChildren(...(b ? [chooser(engines, b, async v => { await put({ backup: v }); says(now().backup); }, `${name}, backup`), el('div', { className: 'row' }, btn('Remove the backup', async () => { await put({ backup: null }); drawBack(now().backup); }))] : [btn('Add a backup', async () => { const e = engines.find(e => e.installed && e.name !== now().engine) || engines[0], first = e.models[0]; await put({ backup: { engine: e.name, model: first?.id || '', effort: first?.efforts.includes('medium') ? 'medium' : '' } }); drawBack(now().backup); })])); };
+    drawBack(now().backup);
+    return el('div', { className: 'opt' }, el('div', {}, el('strong', { textContent: name }), el('small', { textContent: ABOUT[task] }), share(task)), el('div', {}, chooser(engines, now(), v => put(v), name), el('details', { className: 'backup' }, title, back)));
+  };
+  const apify = el('section', { className: 'card' }), ai = el('section', { className: 'card' }); ai.setAttribute('aria-label', 'AI');
+  const drawAI = focus => {
+    const many = pick('checkbox', 'advanced', 'yes', o.advanced, 'Use a different AI for each step', 'Every step gets its own provider, model, effort and backup. The bars show roughly how much of a run each step uses'), backup = el('p', { className: 'dim' });
+    const says = () => { backup.textContent = o.easyBackup ? `When it hits its limit or does not answer, ${NAMES[o.easyBackup.engine]} takes over.` : ''; };
+    many.onchange = async e => { await save({ advanced: e.target.checked }); drawAI(true); }; says();
+    ai.replaceChildren(el('h3', { textContent: 'AI' }), el('p', { textContent: o.advanced ? 'Each step uses its own AI' : 'One AI does all the work' }),
+      ...(o.advanced ? [] : [opt('Your AI', 'Scores jobs and writes your applications', el('div', {}, chooser(engines, o.simple, async v => { await save({ simple: v }); says(); }, 'Your AI'), backup))]),
+      opt('Advanced', '', many), ...(o.advanced ? Object.keys(o.steps).map(step) : []));
+    if (focus) many.querySelector('input').focus();
+  };
+  drawAI();
+  count();
+  m.replaceChildren(el('div', { className: 'set' }, el('header', {}, el('h2', { textContent: 'Settings' }), el('div', { className: 'saving' }, state, saveAll)),
+    card('Jobs', 'What to look for and what is worth applying to', opt('Kind of job', '', kind('engineering', 'Developer'), kind('support', 'Tech support')), opt('US remote jobs', 'Untick for Canada or worldwide only', us), opt('Applications per run', 'Fewer when not enough jobs are worth it', ...number('limit', 'Applications per run', 1, 200, [10, 20, 30, 50])), opt('Lowest score', '0 to 100. Jobs below this are never written', ...number('minScore', 'Lowest score', 0, 100, [50, 60, 70, 80]), waiting)),
+    card('Sending', 'What happens when an application is ready', opt('When complete', '', el('div', { className: 'stack picks' }, send('ask', 'Ask me first', 'Sends only after you approve'), send('auto', 'Automatic', 'Sends every complete one by itself during a run, also those already ready. Leaves you missing answers, agreements and CAPTCHAs'), send('practice', 'Practice', 'Fills forms, never sends')))),
+    ai, apify, card('Google Sheet', 'The Google Sheet button copies your applications and opens this sheet, so you only paste', opt('Link to your sheet', 'Leave empty to start a new sheet each time', sheet))));
+  drawApify(apify);
+}
+async function drawApify(c) {
+  const fill = (...kids) => c.replaceChildren(el('h3', { textContent: 'Apify search' }), el('p', { textContent: 'Used for LinkedIn, Google and Hiring Cafe. Without it, the free sources still run' }), ...kids);
+  fill(el('p', { className: 'dim', textContent: 'Checking your credit...' }));
+  let on, all; try { ({ on, tokens: all } = await api('/api/apify')); } catch { return fill(el('p', { className: 'dim', textContent: 'Could not check your credit.' })); }
+  const day = d => new Date(d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }), change = (path, body) => async () => { try { await api(path, body); } catch (e) { toast(e.message); } drawApify(c); };
+  const use = pick('checkbox', 'apify', 'yes', on, 'Use Apify'); use.onchange = change('/api/use-apify', { on: !on });
+  const token = t => { const p = pick('radio', 'token', t.token, t.inUse, `Token ${t.token}`, t.problem || `$${t.left.toFixed(2)} of $${t.total} left, resets ${day(t.resets)}`); p.onchange = change('/api/apify-token', { token: t.token }); return p; };
+  fill(opt('Search with Apify', '', use), ...(on ? [opt('Token in use', 'Added in the .env file', ...(all.length ? all.map(token) : [el('p', { className: 'dim', textContent: 'No token yet.' })]))] : []));
+}
+$('#settings').onclick = () => go(current === 'settings' ? null : 'settings');
 
 // One box per skill question. Together they are sent as one numbered text.
 function experience(j) {
@@ -256,8 +346,31 @@ function experience(j) {
   return { remember: () => remember.checked, any: () => said().some(Boolean), text: () => said().map((a, i) => `${i + 1}. ${a || 'skip'}`).join('\n'),
     nodes: [...boxes.flatMap(b => [el('label', { htmlFor: b.id, textContent: b.q }), j.gap_found?.[b.i] ? el('p', { className: 'dim', textContent: `Closest in your bank: ${j.gap_found[b.i]}` }) : null, b.box]), el('label', { className: 'check' }, remember, 'Remember my answers for other jobs')] };
 }
+// Where the tokens go, refreshed every 15 seconds while it is open.
+let span = 1;
+const num = n => n == null ? '?' : n >= 999_500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n), sum = r => (r.input || 0) + (r.cached || 0) + (r.output || 0);
+async function drawUsage(m) {
+  let u; try { u = await api(`/api/usage?days=${span}`); } catch (e) { return toast(e.message); }
+  const set = u.steps.length ? null : await api('/api/settings').catch(() => null);
+  if (current !== 'usage') return;
+  const total = u.steps.reduce((n, r) => n + sum(r), 0), paid = u.steps.reduce((n, r) => n + (r.cost || 0), 0), money = r => r.cost == null ? '-' : `$${r.cost.toFixed(2)} (${Math.round(r.cost / (paid || 1) * 100)}%)`;
+  const table = (name, heads, rows) => el('div', { className: 'wide' }, el('table', {}, el('caption', { textContent: name }), el('thead', {}, el('tr', {}, ...heads.map(h => { const c = el('th', { textContent: h }); c.scope = 'col'; return c; }))), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', { textContent: c })))))));
+  const cells = r => [r.calls, num(r.input), num(r.cached), num(r.output), money(r)], heads = ['Calls', 'Read', 'Re-read', 'Written', 'API price'];
+  const lost = u.steps.reduce((n, r) => n + r.calls - r.known, 0), focused = m.contains(document.activeElement) && document.activeElement.textContent;
+  m.replaceChildren(el('h2', { textContent: 'Token use' }), el('div', { className: 'row' }, ...[[1, 'Today'], [7, '7 days'], [30, '30 days']].map(([n, t]) => { const b = el('button', { type: 'button', textContent: t, onclick: () => { span = n; shown = ''; refresh(); } }); b.setAttribute('aria-pressed', span === n); return b; })),
+    ...(u.steps.length ? [el('p', { textContent: `${num(total)} tokens in ${u.steps.reduce((n, r) => n + r.calls, 0)} AI calls.` }),
+      table('By step', ['Step', 'Model', 'Tokens', ...heads], u.steps.map(r => [r.step, r.model === 'default' ? NAMES[r.engine] : r.model, r.known ? `${num(sum(r))} (${Math.round(sum(r) / (total || 1) * 100)}%)` : '?', ...cells(r)])),
+      ...(span > 1 ? [table('By day', ['Day', ...heads], u.days.map(r => [dayName(r.day), ...cells(r)]))] : []),
+      el('p', { className: 'dim', textContent: 'Re-read is text the AI kept from an earlier request, which is cheaper. Written includes its thinking. API price is what Claude reports the same work would cost without a subscription: you are not charged it, but it shows best which step is heavy.' }),
+      ...(lost ? [el('p', { className: 'dim', textContent: `${lost} call${lost > 1 ? 's' : ''} did not report tokens, usually because of an error or a limit.` })] : [])]
+      : [el('div', { className: 'msg' }, el('strong', { textContent: 'No AI calls counted in this time' }), el('p', { textContent: 'Every call is counted from your next run on. Runs from before this page existed were not recorded.' })),
+        ...(set?.stepNames ? [table('What each step will use', ['Step', 'AI', 'Usual share of a run'], Object.entries(set.stepNames).map(([t, name]) => { const a = set.advanced ? set.steps[t] : set.simple; return [name, `${NAMES[a.engine]}${a.model ? `, ${a.model}` : ''}`, SHARE[t] ? `about ${SHARE[t][0]}%` : '']; }))] : [])]));
+  if (focused) [...m.querySelectorAll('button')].find(b => b.textContent === focused)?.focus();
+}
+$('#usage').onclick = () => { current = current === 'usage' ? null : 'usage'; shown = ''; refresh(); };
 function draw(j) {
-  const m = $('main'); m.scrollTop = 0;
+  const m = $('main'); if (current === 'usage') return drawUsage(m); if (current === 'settings') { m.scrollTop = 0; return drawSettings(m); }
+  m.scrollTop = 0;
   if (!j) return current === 'all' ? drawAll(m) : drawStart(m);
   const link = (href, text) => el('a', { href, target: '_blank', rel: 'noreferrer', textContent: text });
   const out = [el('h2', { textContent: j.title }), el('p', { className: 'dim', textContent: [j.company, j.location, j.posted && `posted ${j.posted}`, `from ${j.source}`].filter(Boolean).join(' · ') }), link(j.url, 'Open the job page')];
@@ -301,7 +414,7 @@ function draw(j) {
   if (j.status === 'ready' && j.gap_questions?.length) {
     const e = experience(j);
     out.push(el('h3', { textContent: 'Optional: have you done this?' }), el('p', { className: 'dim', textContent: 'I looked in your resume and your zsk-jd bank and did not find these, so the resume does not claim them. Add your experience only if you have it.' }), ...e.nodes,
-      el('div', { className: 'row' }, btn('Add it and write again', () => e.any() ? act('answer', { text: e.text(), remember: e.remember() }) : toast('Type your experience first'))));
+      el('div', { className: 'row' }, btn('Add it and write again', () => e.any() ? act('answer', { text: e.text(), remember: e.remember() }) : toast('Type your experience first', false))));
   }
   if (j.files.includes('resume.pdf') && !['sent', 'sending', 'unknown'].includes(j.emailStatus) && !['preparing', 'submitting', 'approved'].includes(j.status)) {
     out.push(el('h3', { textContent: 'Email a recruiter' }), j.looking ? el('p', { textContent: 'Finding the right person and writing the email. This takes a minute or two.' })
@@ -318,8 +431,9 @@ function draw(j) {
   m.replaceChildren(...out.filter(Boolean));
 }
 $('#new').onclick = () => { current = null; refresh(); };
-$('form.link').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('input'); try { await api('/api/link', { url: i.value }); i.value = ''; toast('Saved. It is picked up on the next run.'); } catch (err) { toast(err.message); } };
-$('#sheet').onclick = async () => { try { await api('/api/sheet', {}); } catch (e) { toast(e.message); } };
+$('form.link').onsubmit = async e => { e.preventDefault(); const i = e.target.querySelector('textarea'); try { const { added, bad, known } = await api('/api/link', { urls: i.value }); i.value = bad.join('\n'); toast(`${added || !known.length ? `${plural(added, 'link')} saved for the next run. ` : ''}${known.length === 1 ? known[0].text : known.length ? `${known.length} links were already known, so nothing was done again. See Notifications.` : ''}${bad.length ? ` Still in the box, because these are not full links: ${bad.join(', ')}` : ''}`, false); refresh(); } catch (err) { toast(err.message); } };
+$('form.link textarea').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); } };
+$('#sheet').onclick = async () => { try { const { again } = await api('/api/sheet', {}); toast(again ? 'Your Google Sheet is open. Click cell A1 and press ⌘V to update it.' : 'A new Google Sheet is open. Press ⌘V to paste your applications. To reuse that sheet, put its link in Settings.', false); } catch (e) { toast(e.message); } };
 $('#finish').onclick = async () => { try { await api('/api/finish', {}); } catch (e) { if (e.code !== 409) return toast(e.message); if (confirm(`${e.message}. Close anyway?`)) await api('/api/finish', { force: true }); } $('#info').textContent = 'Closed. You can close this tab.'; };
 addEventListener('popstate', () => { current = fromAddress(); shown = ''; refresh(); });
 refresh().then(() => $('#list [aria-current=true]')?.scrollIntoView({ block: 'center' })); setInterval(refresh, 3000);
