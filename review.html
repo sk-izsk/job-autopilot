@@ -18,7 +18,8 @@ header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-i
 h1 { font-size: 17px; margin: 0; } h2 { font-size: 21px; margin: 0; line-height: 1.25; } h3 { font-size: 15px; margin: 28px 0 8px; }
 #info { color: var(--dim); flex: 1; }
 nav { overflow: auto; border-right: 1px solid var(--line); padding: 8px; }
-nav { padding-top: 0; } #find { position: sticky; top: 0; z-index: 1; width: 100%; margin: 8px 0; box-sizing: border-box; }
+nav { padding-top: 0; } #top { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg); } #find { width: 100%; box-sizing: border-box; }
+.day { display: flex; gap: 6px; margin-top: 6px; } nav .day button { width: auto; border: 1px solid var(--line); white-space: nowrap; } nav .day button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--go); }
 nav summary { font-size: 13px; font-weight: 700; color: var(--dim); margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; } nav summary:hover { background: var(--card); }
 nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; }
 nav button.go, nav button.go:hover { background: var(--go); text-align: center; }
@@ -66,7 +67,7 @@ header { flex-wrap: wrap; } #info { white-space: nowrap; }
   <button id="finish">Finish and close</button>
   <div id="work" hidden><div><span><strong id="pct"></strong> <span id="step"></span></span><span id="time" class="dim"></span></div><progress aria-labelledby="step"></progress></div>
 </header>
-<nav aria-label="Jobs"><input type="search" id="find" placeholder="Search this list" aria-label="Search this list"><div id="list"></div></nav><main><p class="dim">Pick a job on the left.</p></main>
+<nav aria-label="Jobs"><div id="top"><input type="search" id="find" placeholder="Search all days" aria-label="Search all days"><div class="day"><input type="date" id="day" aria-label="Show jobs added on"><button type="button" id="any-day">All days</button></div></div><div id="list"></div></nav><main><p class="dim">Pick a job on the left.</p></main>
 <div id="toast" role="alert"></div>
 <script>
 const TOKEN = '__TOKEN__', $ = s => document.querySelector(s);
@@ -127,12 +128,21 @@ function head(title, n) {
   const s = el('summary', { textContent: `${title} (${n})`, onclick: e => { e.preventDefault(); folded.has(title) ? folded.delete(title) : folded.add(title); localStorage.setItem('folded', JSON.stringify([...folded])); refresh(); } });
   s.dataset.id = title; return s;
 }
+// The list shows one day, today unless you pick another. Work that is going on right now always shows.
+const today = () => new Date().toLocaleDateString('en-CA'), NOW = ['your_turn', 'approved', 'submitting', 'preparing'];
+let day = null; // null follows today, '' is every day
+const onDay = j => day === '' || !j.day || j.day === (day ?? today()) || NOW.includes(j.status);
+$('#day').onchange = e => { day = e.target.value || null; $('nav').scrollTop = 0; refresh(); };
+$('#any-day').onclick = () => { day = day === '' ? null : ''; $('nav').scrollTop = 0; refresh(); };
+const dayName = d => new Date(`${d}T12:00`).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
 async function refresh() {
   let d; try { d = await api('/api/jobs'); } catch (e) { work = null; $('#work').hidden = true; $('#info').textContent = e.code ? e.message : 'Stopped. Run jobpilot in the terminal to start again.'; return; }
   jobs = d.jobs;
   if (current && current !== 'all' && !jobs.some(j => j.id === current)) current = null; // skipped, or an old link
   if (current !== fromAddress()) history.pushState(null, '', current ? `#${current}` : location.pathname);
-  const n = s => jobs.filter(j => place(j) === s).length;
+  if (document.activeElement !== $('#day')) $('#day').value = day ?? today();
+  $('#any-day').textContent = day === '' ? 'Today' : 'All days'; $('#any-day').setAttribute('aria-pressed', day === '');
+  const n = s => jobs.filter(j => place(j) === s && onDay(j)).length;
   showWork(d, n('preparing'));
   $('#info').textContent = `${d.practice ? 'PRACTICE: nothing is sent. ' : d.auto ? 'AUTOMATIC: complete applications are sent by themselves. ' : ''}${d.running ? `Finding and writing with ${{ claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' }[d.engine]}... ` : ''}${n('ready')} ready, ${n('manual')} to apply yourself, ${n('needs_you') + n('needs_jd') + n('your_turn')} need you, ${n('submitted')} applied`;
   const seen = new Set(), nav = $('nav'), top = nav.scrollTop, focused = $('#list').contains(document.activeElement) && document.activeElement.dataset.id;
@@ -141,10 +151,10 @@ async function refresh() {
   const hit = (j, title) => { const t = plain([j.title, j.company, j.location, title].join(' ')); return words.every(w => t.includes(w)); };
   const rows = GROUPS.flatMap(([, title]) => {
     if (seen.has(title)) return []; seen.add(title);
-    const mine = jobs.filter(j => GROUPS.some(([s, t]) => t === title && s === place(j)) && hit(j, title));
+    const mine = jobs.filter(j => GROUPS.some(([s, t]) => t === title && s === place(j)) && (words.length || onDay(j)) && hit(j, title));
     return mine.length ? [el('details', { open: words.length > 0 || !folded.has(title) }, head(title, mine.length), ...mine.map(j => { const b = el('button', { onclick: () => { current = j.id; shown = ''; refresh(); } }, el('div', { textContent: j.title }), el('small', { textContent: [j.company, j.score && `${j.score}/100`].filter(Boolean).join(' · ') })); b.dataset.id = j.id; b.setAttribute('aria-current', j.id === current); return b; }))] : [];
   });
-  $('#list').replaceChildren(...all, ...rows, ...(words.length && !rows.length ? [el('p', { className: 'dim', textContent: 'No job in this list matches.' })] : []));
+  $('#list').replaceChildren(...all, ...rows, ...(rows.length ? [] : [el('p', { className: 'dim', textContent: words.length ? 'No job matches.' : 'No jobs from this day.' })]), ...elsewhere(words));
   nav.scrollTop = top; if (focused) nav.querySelector(`[data-id="${focused}"]`)?.focus();
   busy = d.running;
   $('#new').hidden = !current || busy; $('#stop-auto').hidden = !d.auto;
@@ -152,6 +162,13 @@ async function refresh() {
   if (key !== shown) { shown = key; draw(j); } // redraw only on real changes, so typing is never lost
 }
 
+// Other days that still have something for you, so nothing is forgotten.
+function elsewhere(words) {
+  if (words.length || day === '') return [];
+  const open = {}; for (const j of jobs) if (!onDay(j) && j.status !== 'submitted') open[j.day] = (open[j.day] || 0) + 1;
+  const days = Object.keys(open).sort().reverse();
+  return days.length ? [el('p', { className: 'dim', textContent: 'Still open from other days' }), ...days.map(d => { const b = el('button', { textContent: `${dayName(d)} (${open[d]})`, onclick: () => { day = d; $('nav').scrollTop = 0; refresh(); } }); b.dataset.id = d; return b; })] : [];
+}
 function field(q) {
   const id = 'q' + Math.random().toString(36).slice(2), hint = q.value ? '' : q.why || (q.required ? 'Needs your answer' : '');
   const label = el('label', { htmlFor: id, textContent: q.label + (q.required && !/[*✱]\s*$/.test(q.label) ? ' *' : '') });
@@ -172,7 +189,7 @@ function field(q) {
 const NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode' };
 const pick = (type, name, value, checked, title, note, disabled = false) => el('label', { className: 'pick' }, el('input', { type, name, value, checked, disabled }), el('span', {}, title, note ? el('small', { textContent: note }) : null));
 const group = (title, ...kids) => el('fieldset', {}, el('legend', { textContent: title }), el('div', { className: 'picks' }, ...kids));
-const complete = () => jobs.filter(j => j.complete);
+const complete = () => jobs.filter(j => j.complete && onDay(j));
 function drawAll(m) {
   const rows = complete().map(j => {
     const box = el('input', { type: 'checkbox', checked: !j.agreements.length, value: j.id });
@@ -232,6 +249,13 @@ async function drawStart(m) {
   m.replaceChildren(form); showModels(); update();
 }
 
+// One box per skill question. Together they are sent as one numbered text.
+function experience(j) {
+  const boxes = j.gap_questions.map((q, i) => { const id = `gap${i}`; return { q, i, id, box: el('textarea', { id, rows: 3, placeholder: 'Where, how long and what you did. Leave empty to skip.' }) }; }), remember = el('input', { type: 'checkbox', checked: true });
+  const said = () => boxes.map(b => b.box.value.trim());
+  return { remember: () => remember.checked, any: () => said().some(Boolean), text: () => said().map((a, i) => `${i + 1}. ${a || 'skip'}`).join('\n'),
+    nodes: [...boxes.flatMap(b => [el('label', { htmlFor: b.id, textContent: b.q }), j.gap_found?.[b.i] ? el('p', { className: 'dim', textContent: `Closest in your bank: ${j.gap_found[b.i]}` }) : null, b.box]), el('label', { className: 'check' }, remember, 'Remember my answers for other jobs')] };
+}
 function draw(j) {
   const m = $('main'); m.scrollTop = 0;
   if (!j) return current === 'all' ? drawAll(m) : drawStart(m);
@@ -254,10 +278,8 @@ function draw(j) {
   if (j.status === 'needs_you') {
     if (j.trap) out.push(el('h3', { textContent: 'Hidden instruction for AI in this posting' }), el('pre', { textContent: j.trap }), el('p', { textContent: 'It was ignored. This employer screens for AI-written applications, so read every answer yourself before you approve it.' }));
     if (j.gap_questions?.length) {
-      const t = el('textarea', { rows: 5, placeholder: 'Where, how long and what you did. Or "skip".' }); t.setAttribute('aria-label', 'Your answers');
-      const r = el('input', { type: 'checkbox', checked: true });
-      out.push(el('h3', { textContent: 'Have you done this?' }), ...j.gap_questions.map(q => el('p', { textContent: q })), t, el('label', { className: 'check' }, r, 'Remember my answer for other jobs'),
-        el('div', { className: 'row' }, btn('Continue', () => act('answer', { text: t.value, trapOk: !!j.trap, remember: r.checked }), 'go')));
+      const e = experience(j);
+      out.push(el('h3', { textContent: 'Have you done this?' }), ...e.nodes, el('div', { className: 'row' }, btn('Continue', () => act('answer', { text: e.text(), trapOk: !!j.trap, remember: e.remember() }), 'go')));
     } else out.push(el('div', { className: 'row' }, btn('Continue anyway', () => act('answer', { trapOk: true }), 'go')));
   }
   if (j.gap_block) out.push(el('h3', { textContent: 'Fit' }), el('pre', { textContent: j.gap_block }), el('p', { textContent: j.pivot ? `Angle: ${j.pivot}` : '' }));
@@ -271,13 +293,15 @@ function draw(j) {
   const fields = j.questions.map(field);
   if (fields.length && ['ready', 'manual', 'your_turn', 'unconfirmed'].includes(j.status)) out.push(el('h3', { textContent: 'Answers for the form' }), ...fields.map(f => f.node));
   if (j.status === 'ready' && j.canSubmit) {
-    out.push(el('div', { className: 'row' }, btn('Approve and submit', () => act('approve', { answers: Object.fromEntries(fields.map(f => [f.key, f.get()])) }), 'go'), el('span', { className: 'dim', textContent: j.captcha ? 'This site needs you at the end (a CAPTCHA or more pages). A window opens with these answers filled in: finish it there and wait for the thank-you page.' : `Sends to ${new URL(j.formUrl).hostname}` })));
-  } else if (j.status === 'unconfirmed') out.push(el('div', { className: 'row' }, ...(j.canSubmit ? [btn('Open it filled in', () => act('reopen', { answers: Object.fromEntries(fields.map(f => [f.key, f.get()])) }), 'go')] : []), link(j.formUrl || j.url, 'Open the application page')));
+    out.push(el('div', { className: 'row' }, btn(j.youSubmit ? 'Open it filled in' : 'Approve and submit', () => act('approve', { answers: Object.fromEntries(fields.map(f => [f.key, f.get()])) }), 'go'), el('span', { className: 'dim', textContent: j.youSubmit ? 'This site checks that a person is sending. I fill the form in, you check it and press Submit in that window. You can open several side by side.' : j.captcha ? 'This site needs you at the end (a CAPTCHA or more pages). A window opens and fills itself in: finish it there and wait for the thank-you page. You can open several side by side.' : `Sends to ${new URL(j.formUrl).hostname}` })));
+  }
+  if (j.youSubmit && ['ready', 'your_turn', 'unconfirmed'].includes(j.status)) out.push(el('p', { className: 'dim' }, 'Refused in that window? ', link(j.formUrl, 'Open the form in your own browser'), ', copy the answers above, attach your files (Show files in Finder), then come back and press "I already applied".'));
+  if (j.status === 'unconfirmed') out.push(el('div', { className: 'row' }, ...(j.canSubmit ? [btn('Open it filled in', () => act('reopen', { answers: Object.fromEntries(fields.map(f => [f.key, f.get()])) }), 'go')] : []), link(j.formUrl || j.url, 'Open the application page')));
 
   if (j.status === 'ready' && j.gap_questions?.length) {
-    const t = el('textarea', { rows: 4, placeholder: 'Where, how long and what you did.' }), r = el('input', { type: 'checkbox', checked: true }); t.setAttribute('aria-label', 'Your experience');
-    out.push(el('h3', { textContent: 'Optional: have you done this?' }), el('p', { className: 'dim', textContent: 'The resume does not claim these. Add your experience only if you have it.' }), ...j.gap_questions.map(q => el('p', { textContent: q })), t, el('label', { className: 'check' }, r, 'Remember my answer for other jobs'),
-      el('div', { className: 'row' }, btn('Add it and write again', () => t.value.trim() ? act('answer', { text: t.value, remember: r.checked }) : toast('Type your experience first'))));
+    const e = experience(j);
+    out.push(el('h3', { textContent: 'Optional: have you done this?' }), el('p', { className: 'dim', textContent: 'I looked in your resume and your zsk-jd bank and did not find these, so the resume does not claim them. Add your experience only if you have it.' }), ...e.nodes,
+      el('div', { className: 'row' }, btn('Add it and write again', () => e.any() ? act('answer', { text: e.text(), remember: e.remember() }) : toast('Type your experience first'))));
   }
   if (j.files.includes('resume.pdf') && !['sent', 'sending', 'unknown'].includes(j.emailStatus) && !['preparing', 'submitting', 'approved'].includes(j.status)) {
     out.push(el('h3', { textContent: 'Email a recruiter' }), j.looking ? el('p', { textContent: 'Finding the right person and writing the email. This takes a minute or two.' })
