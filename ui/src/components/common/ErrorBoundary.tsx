@@ -12,7 +12,7 @@ export class ErrorBoundary extends React.Component<PropsWithChildren, { message:
   render() {
     return this.state.message ? (
       <div role="alert">
-        <h2>This page stopped working</h2>
+        <h3>This page stopped working</h3>
         <p>Nothing was sent by this. Reload the page, or open the old page.</p>
         <pre>{this.state.message}</pre>
         <a href="/">Reload the page</a> <a href="/old">Open the old page</a>

@@ -1,12 +1,19 @@
-import { Button } from '@components/common/Button'
-import * as styles from '@components/jobList/jobList.css'
+import * as styles from '@components/board/board.css'
+import { PillGroup } from '@components/common/PillGroup'
 import { useToday } from '@hooks/useClock'
 import { useListStore } from '@stores/listStore'
 import { field } from '@styles/layout.css'
+import { cx } from '@utils/cn'
 import React, { useEffect, useRef } from 'react'
 
+const DAYS = [
+  { value: 'today', title: 'Today' },
+  { value: 'all', title: 'All days' },
+]
+
 export const DayPicker: React.FC = () => {
-  const { day, setDay } = useListStore()
+  const day = useListStore((state) => state.day)
+  const setDay = useListStore((state) => state.setDay)
   const today = useToday()
   const dateRef = useRef<HTMLInputElement>(null)
   const shown = day ?? today
@@ -19,22 +26,21 @@ export const DayPicker: React.FC = () => {
   }, [shown])
 
   return (
-    <div className={styles.dayTools}>
+    <>
+      <PillGroup
+        label="Days"
+        options={DAYS}
+        chosen={day === '' ? 'all' : shown === today ? 'today' : null}
+        onChoose={(value) => setDay(value === 'all' ? '' : null)}
+      />
       <input
         ref={dateRef}
-        className={field}
+        className={cx(field, styles.date)}
         type="date"
         aria-label="Show jobs added on"
         defaultValue={shown}
         onChange={(event) => setDay(event.target.value || null)}
       />
-      <Button
-        className={styles.allDays}
-        aria-pressed={day === ''}
-        onPress={() => setDay(day === '' ? null : '')}
-      >
-        {day === '' ? 'Today' : 'All days'}
-      </Button>
-    </div>
+    </>
   )
 }

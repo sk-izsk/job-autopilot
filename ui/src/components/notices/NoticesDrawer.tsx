@@ -1,4 +1,5 @@
 import { Button } from '@components/common/Button'
+import { HoldButton } from '@components/common/HoldButton'
 import { button } from '@components/common/button.css'
 import * as styles from '@components/notices/notices.css'
 import { useRefresh } from '@hooks/useJobAction'
@@ -47,14 +48,14 @@ export const NoticesDrawer: React.FC = () => {
       <div className={styles.head}>
         <h2>Notifications</h2>
         {notices.length > 0 ? (
-          <Button
-            onPress={async () => {
+          <HoldButton
+            onConfirm={async () => {
               await api.clearNotices()
               await refresh()
             }}
           >
-            Clear all
-          </Button>
+            Hold to clear all
+          </HoldButton>
         ) : null}
         <button type="button" className={button} popoverTarget={NOTICES_ID}>
           Close

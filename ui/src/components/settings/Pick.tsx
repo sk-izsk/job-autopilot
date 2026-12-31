@@ -1,4 +1,4 @@
-import { pick } from '@styles/layout.css'
+import { pick, toggle } from '@styles/layout.css'
 import React from 'react'
 
 interface PickProps {
@@ -13,6 +13,7 @@ interface PickProps {
 export const Pick: React.FC<PickProps> = ({ title, note, isPicked, onPick, name }) => (
   <label className={pick}>
     <input
+      className={name ? undefined : toggle}
       type={name ? 'radio' : 'checkbox'}
       name={name}
       checked={isPicked}

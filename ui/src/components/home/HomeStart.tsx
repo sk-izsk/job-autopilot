@@ -1,7 +1,6 @@
 import type { Run, Settings } from '@app-types/api'
 import { Button } from '@components/common/Button'
 import { button } from '@components/common/button.css'
-import * as styles from '@components/home/home.css'
 import { useRefresh } from '@hooks/useJobAction'
 import { PATHS } from '@routes/paths'
 import { api } from '@services/api'
@@ -45,16 +44,21 @@ export const HomeStart: React.FC<{ settings: Settings }> = ({ settings }) => {
   }
 
   return (
-    <section className={styles.home}>
-      <h2>Find new jobs and apply</h2>
-      <p>
+    <>
+      <p className={dim}>
         Looks for {kinds} jobs and writes up to {plural(limit, 'application')} for those scoring{' '}
         {minScore} or more. {SEND_TEXTS[send]}
       </p>
       <div className={row}>
-        <Button tone="go" className={styles.start} onPress={() => start('full')}>
+        <Button tone="go" onPress={() => start('full')}>
           Find new jobs
         </Button>
+        {good > 0 ? (
+          <Button onPress={() => start('write')}>Write the next batch ({good} waiting)</Button>
+        ) : null}
+        {older > 0 ? (
+          <Button onPress={() => start('older')}>Score older jobs ({older})</Button>
+        ) : null}
       </div>
       {problem ? (
         <div className={box} role="alert">
@@ -64,19 +68,6 @@ export const HomeStart: React.FC<{ settings: Settings }> = ({ settings }) => {
           </Link>
         </div>
       ) : null}
-      {good > 0 || older > 0 ? (
-        <>
-          <p className={dim}>Or without a new search:</p>
-          <div className={row}>
-            {good > 0 ? (
-              <Button onPress={() => start('write')}>Write the next batch ({good} waiting)</Button>
-            ) : null}
-            {older > 0 ? (
-              <Button onPress={() => start('older')}>Score older jobs ({older})</Button>
-            ) : null}
-          </div>
-        </>
-      ) : null}
       {recent > 0 ? (
         <p className={dim}>
           {plural(recent, 'source was', 'sources were')} searched in the last few hours and will be
@@ -84,6 +75,6 @@ export const HomeStart: React.FC<{ settings: Settings }> = ({ settings }) => {
         </p>
       ) : null}
       {last ? <p className={dim}>Last run: {last}</p> : null}
-    </section>
+    </>
   )
 }

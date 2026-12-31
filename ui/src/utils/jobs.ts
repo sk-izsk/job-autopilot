@@ -15,6 +15,33 @@ export const GROUPS: { title: string; places: JobStatus[] }[] = [
 ]
 const OTHER = 'Other'
 
+/** The four columns of the board. A status this page does not know yet is for you to look at. */
+export const STAGES = [
+  {
+    title: 'Needs you',
+    empty: 'Nothing is waiting for you.',
+    groups: [
+      'Needs your answer',
+      'Finish in the browser',
+      'Needs the job description',
+      'Check if it went through',
+      'Problems',
+      OTHER,
+    ],
+  },
+  {
+    title: 'Ready',
+    empty: 'Nothing to review yet.',
+    groups: ['Ready to review', 'Apply yourself'],
+  },
+  {
+    title: 'On its way',
+    empty: 'Nothing is being written or sent.',
+    groups: ['Sending', 'Being written'],
+  },
+  { title: 'Applied', empty: 'Nothing sent on this day yet.', groups: ['Applied'] },
+]
+
 /** A written job without a form the program can fill is yours to send. */
 export const isByHand = ({ status, canSubmit }: Pick<Job, 'status' | 'canSubmit'>) =>
   status === 'manual' || (status === 'ready' && !canSubmit)
@@ -79,6 +106,11 @@ export const countPlaces = (jobs: Job[], day: Day, today: string, ...places: Job
     (job) => isOnDay(job, day, today) && places.some((status) => status === getPlace(job)),
   ).length
 
+/** The same number as in the first column of the board. */
+export const countNeedsYou = (jobs: Job[], day: Day, today: string) =>
+  jobs.filter((job) => isOnDay(job, day, today) && STAGES[0].groups.includes(getGroupTitle(job)))
+    .length
+
 /** What a job offers in its state. */
 export const getJobActions = (job: Job) => {
   const { status, canSubmit, emailStatus } = job
@@ -88,6 +120,8 @@ export const getJobActions = (job: Job) => {
   const isMoving = is('approved', 'submitting', 'preparing')
 
   return {
+    // The program is busy with this job, so there is nothing to do but wait.
+    wait: isMoving,
     applyByHand: isByHand(job),
     approve: is('ready') && canSubmit,
     reopen: is('unconfirmed') && canSubmit,
@@ -117,3 +151,12 @@ export const getMessage = (job: Job) =>
         '',
       )
     : (job.message ?? '')
+
+/** The jobs in the order of the board, to go from one to the next. */
+export const getBoardOrder = (jobs: Job[], words: string[], day: Day, today: string) => {
+  const groups = groupJobs(jobs, words, day, today)
+
+  return STAGES.flatMap((stage) =>
+    stage.groups.flatMap((title) => groups.find((group) => group.title === title)?.jobs ?? []),
+  )
+}

@@ -1,5 +1,5 @@
 import type { Job } from '@app-types/api'
-import { Button } from '@components/common/Button'
+import { HoldButton } from '@components/common/HoldButton'
 import { button } from '@components/common/button.css'
 import * as styles from '@components/job/sendAll.css'
 import { useRefresh } from '@hooks/useJobAction'
@@ -7,7 +7,8 @@ import { useCompleteJobs, useOverview } from '@hooks/useOverview'
 import { getJobPath, PATHS } from '@routes/paths'
 import { api } from '@services/api'
 import { showToast } from '@stores/toastStore'
-import { dim, pick, row, warning } from '@styles/layout.css'
+import { card, dim, pick, row, toggle, warning } from '@styles/layout.css'
+import { cx } from '@utils/cn'
 import { getHost } from '@utils/links'
 import { plural } from '@utils/text'
 import React, { useState } from 'react'
@@ -44,7 +45,7 @@ const SendAll: React.FC = () => {
   }
 
   return (
-    <section>
+    <section className={cx(card, styles.page)}>
       <h2>Send all complete applications</h2>
       <p>
         Every required question is answered. Untick any you do not want. Jobs that include an
@@ -59,6 +60,7 @@ const SendAll: React.FC = () => {
               <li key={job.id} className={styles.item}>
                 <label className={pick}>
                   <input
+                    className={toggle}
                     type="checkbox"
                     checked={isTicked(job)}
                     onChange={({ target }) =>
@@ -68,7 +70,7 @@ const SendAll: React.FC = () => {
                   <span>
                     {job.company}: {job.title}
                     <small>
-                      {job.score}/100 · sends to {getHost(job.formUrl)}
+                      {job.score} of 100, sends to {getHost(job.formUrl)}
                     </small>
                     {job.agreements.map((agreement) => (
                       <small key={agreement} className={warning}>
@@ -84,9 +86,9 @@ const SendAll: React.FC = () => {
             ))}
           </ul>
           <div className={row}>
-            <Button tone="go" onPress={send}>
-              Send {plural(chosen.length, 'application')}
-            </Button>
+            <HoldButton tone="go" onConfirm={send}>
+              Hold to send {plural(chosen.length, 'application')}
+            </HoldButton>
           </div>
         </>
       )}

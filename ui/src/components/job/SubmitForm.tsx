@@ -2,6 +2,7 @@ import type { Job } from '@app-types/api'
 import { Button } from '@components/common/Button'
 import { ExternalLink } from '@components/common/ExternalLink'
 import { AnswerField } from '@components/job/AnswerField'
+import * as styles from '@components/job/job.css'
 import { useJobAction } from '@hooks/useJobAction'
 import { dim, row } from '@styles/layout.css'
 import { readAnswers } from '@utils/drafts'
@@ -32,7 +33,7 @@ export const SubmitForm: React.FC<{ job: Job }> = ({ job }) => {
         </section>
       ) : null}
       {can.approve ? (
-        <div className={row}>
+        <div className={styles.action}>
           <Button tone="go" onPress={() => act('approve', { answers: readAnswers(job) })}>
             {job.youSubmit ? 'Open it filled in' : 'Approve and submit'}
           </Button>

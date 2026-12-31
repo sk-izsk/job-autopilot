@@ -6,34 +6,46 @@ const { color } = vars
 export const drawer = style({
   position: 'fixed',
   inset: '0 0 0 auto',
-  width: 'min(420px, 100vw)',
-  height: '100vh',
+  width: 'min(440px, 100vw)',
+  height: '100dvh',
   maxHeight: 'none',
   margin: 0,
-  padding: '0 20px 40px',
+  padding: '0 24px 40px',
   overflow: 'auto',
   border: 0,
-  borderLeft: `1px solid ${color.line}`,
-  background: color.ground,
+  borderRadius: '24px 0 0 24px',
+  background: color.card,
   color: color.text,
-  boxShadow: '0 0 40px #0004',
+  boxShadow: vars.shadow.high,
+  translate: '100%',
+  transition: `translate 0.36s ${vars.ease.out}, overlay 0.36s allow-discrete, display 0.36s allow-discrete`,
+  selectors: { '&:popover-open': { translate: 'none' } },
+  '@starting-style': { selectors: { '&:popover-open': { translate: '100%' } } },
+  '::backdrop': { background: '#0f0a0666' },
 })
 export const head = style({
   position: 'sticky',
   top: 0,
+  zIndex: 1,
   display: 'flex',
+  flexWrap: 'wrap',
   alignItems: 'center',
   gap: 8,
-  padding: '16px 0',
-  background: color.ground,
+  padding: '24px 0 16px',
+  background: color.card,
 })
-globalStyle(`${head} h2`, { flex: 1 })
-export const list = style({ margin: 0, padding: 0, listStyle: 'none' })
+globalStyle(`${head} h2`, {
+  flex: 1,
+  fontSize: vars.text.head,
+  lineHeight: '24px',
+  letterSpacing: 0,
+})
+export const list = style({ display: 'grid', gap: 8, margin: 0, padding: 0, listStyle: 'none' })
 export const notice = style({
-  padding: '10px 0 10px 12px',
-  borderLeft: '3px solid transparent',
-  borderBottom: `1px solid ${color.line}`,
+  padding: 16,
+  borderRadius: vars.radius.field,
+  background: color.soft,
   overflowWrap: 'anywhere',
 })
-export const unread = style({ borderLeftColor: color.go })
-export const time = style({ display: 'block', color: color.dim })
+export const unread = style({ boxShadow: `inset 4px 0 ${color.accent}` })
+export const time = style({ display: 'block', marginBottom: 4, color: color.dim })

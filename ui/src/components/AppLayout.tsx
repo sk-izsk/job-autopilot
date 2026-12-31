@@ -1,32 +1,36 @@
 import * as styles from '@components/appLayout.css'
 import { ErrorBoundary } from '@components/common/ErrorBoundary'
-import { JobList } from '@components/jobList/JobList'
 import { NoticesDrawer } from '@components/notices/NoticesDrawer'
 import { TopBar } from '@components/topBar/TopBar'
-import { PATHS } from '@routes/paths'
+import { useMagneticButtons } from '@hooks/useMagneticButtons'
+import { usePageChange } from '@hooks/usePageChange'
 import { useToastStore } from '@stores/toastStore'
-import { cx } from '@utils/cn'
 import type { PropsWithChildren } from 'react'
-import React from 'react'
+import React, { useRef } from 'react'
 import { useLocation } from 'react-router'
 
 export const AppLayout: React.FC<PropsWithChildren> = ({ children }) => {
   const { pathname } = useLocation()
+  const mainRef = useRef<HTMLElement>(null)
   const toast = useToastStore((state) => state.text)
-  const isAlone = pathname === PATHS.settings
+
+  usePageChange(pathname, mainRef)
+  useMagneticButtons()
 
   return (
-    <div className={cx(styles.page, isAlone && styles.alone)}>
+    <div className={styles.page}>
       <TopBar />
-      {isAlone ? null : <JobList />}
-      {/* A new page starts at its top. */}
-      <main key={pathname} className={styles.main}>
+      <main ref={mainRef} className={styles.main} tabIndex={-1}>
         {/* A screen that fails must not take Stop sending away with it. */}
-        <ErrorBoundary>{children}</ErrorBoundary>
+        <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
       </main>
       <NoticesDrawer />
-      <div className={styles.toast} role="alert">
-        {toast}
+      <div role="alert">
+        {toast ? (
+          <div key={toast} className={styles.toast}>
+            {toast}
+          </div>
+        ) : null}
       </div>
     </div>
   )
