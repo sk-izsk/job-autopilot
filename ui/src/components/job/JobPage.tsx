@@ -17,8 +17,8 @@ import { useJobAction } from '@hooks/useJobAction'
 import { box, card, dim, row } from '@styles/layout.css'
 import { focusAttention } from '@utils/attention'
 import { cx } from '@utils/cn'
-import { getJobActions, getMessage } from '@utils/jobs'
-import { Check, FolderOpen, RotateCcw, Bookmark, Undo2 } from 'lucide-react'
+import { getJobActions, getMessage, isByEmail } from '@utils/jobs'
+import { Check, FolderOpen, RotateCcw, Ban, Bookmark, Undo2 } from 'lucide-react'
 import React, { useEffect } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -27,6 +27,16 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
   const can = getJobActions(job)
   const navigate = useNavigate()
   const message = getMessage(job)
+  // With little to do on the left, the documents and the email go there, so no half stays empty.
+  const isShort = !can.questions && !can.description && !can.skillQuestions
+  const papers = (
+    <>
+      {isByEmail(job) ? <RecruiterEmail job={job} /> : null}
+      {can.documents ? <Documents job={job} /> : null}
+    </>
+  )
+  const experience = can.addExperience ? <SkillQuestions job={job} isOptional /> : null
+  const email = isByEmail(job) ? null : <RecruiterEmail job={job} />
 
   // Only when it opens, so nothing moves while you work on it.
   useEffect(focusAttention, [])
@@ -87,12 +97,15 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
               </div>
             ) : null}
             <SubmitForm job={job} />
+            {isShort ? papers : null}
+            {isShort ? experience : null}
+            {isShort ? email : null}
           </div>
           <div>
-            {can.documents ? <Documents job={job} /> : null}
+            {isShort ? null : papers}
             {job.gap_block ? <FitSummary job={job} /> : null}
-            {can.addExperience ? <SkillQuestions job={job} isOptional /> : null}
-            <RecruiterEmail job={job} />
+            {isShort ? null : experience}
+            {isShort ? null : email}
             {job.note || job.handoff ? (
               <details>
                 <summary>Company note and interview handoff</summary>
@@ -126,6 +139,17 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
               Write it again
             </Button>
           ) : null}
+          {can.later ? (
+            <HoldButton
+              onConfirm={async () => {
+                await act('later')
+                void navigate(PATHS.home)
+              }}
+            >
+              <Bookmark />
+              Hold to save for later
+            </HoldButton>
+          ) : null}
           {can.skip ? (
             <HoldButton
               onConfirm={async () => {
@@ -133,8 +157,8 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
                 void navigate(PATHS.home)
               }}
             >
-              <Bookmark />
-              Hold to save for later
+              <Ban />
+              Hold to skip
             </HoldButton>
           ) : null}
         </footer>

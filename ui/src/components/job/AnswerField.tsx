@@ -1,6 +1,6 @@
 import type { Question } from '@app-types/api'
 import { Button } from '@components/common/Button'
-import { CopyButton } from '@components/common/CopyButton'
+import { Copyable } from '@components/common/Copyable'
 import * as styles from '@components/job/job.css'
 import { useDraft } from '@hooks/useDraft'
 import { check, field } from '@styles/layout.css'
@@ -49,6 +49,9 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question, canCo
       [help && helpId, state !== 'answered' && hintId].filter(Boolean).join(' ') || undefined,
     onChange: (event: { target: { value: string } }) => setValue(event.target.value),
   }
+
+  // A saved answer can be words, such as "Two weeks" for a date, so every other type is text.
+  const written = type === 'textarea' ? <textarea {...props} /> : <input {...props} type="text" />
 
   if (type === 'checkbox') {
     return (
@@ -112,15 +115,13 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question, canCo
             <option key={option}>{option}</option>
           ))}
         </select>
-      ) : type === 'textarea' ? (
-        <textarea {...props} />
+      ) : canCopy ? (
+        <Copyable text={value} name={question.label}>
+          {written}
+        </Copyable>
       ) : (
-        // A saved answer can be words, such as "Two weeks" for a date, so every other type is text.
-        <input {...props} type="text" />
+        written
       )}
-      {canCopy && value && options.length === 0 ? (
-        <CopyButton text={value} name={question.label} />
-      ) : null}
       {/* Answers that can differ per job are only suggested. You decide. */}
       {last && !question.value ? (
         <div className={styles.last}>

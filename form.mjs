@@ -13,6 +13,9 @@ export const asksCaptcha = url => hasPages(url) || /(^|\.)lever\.co$/.test(new U
 export const youSubmit = url => asksCaptcha(url) && !hasPages(url);
 export const isManualSite = url => MANUAL_SITES.test(new URL(url).hostname);
 
+/** The site turned the program away and shows a short refusal instead of its page. That is its choice, so the job is yours to open. */
+export const isRefusal = (title, text) => text.length < 1500 && [title, text].some(t => /^\s*(access denied|403 forbidden|just a moment|attention required|pardon our interruption)/i.test(t || ''));
+
 function applyUrl(raw) {
   const u = new URL(raw);
   if (/(^|\.)lever\.co$/.test(u.hostname) && !u.pathname.endsWith('/apply')) u.pathname += '/apply';
@@ -163,8 +166,8 @@ export async function readForm(url) {
   try {
     const page = await browser.newPage();
     const form = await open(page, url);
-    const text = `${await page.title()}\n${await page.locator('body').innerText()}`;
-    if (!form) return { url: page.url(), fields: null, text, emails: await emailsOn(page) };
+    const title = await page.title(), body = await page.locator('body').innerText(), text = `${title}\n${body}`;
+    if (!form) return { url: page.url(), fields: null, refused: isRefusal(title, body), text, emails: await emailsOn(page) };
     await readOptions(page, form);
     return { url: page.url(), fields: form.fields, text };
   } finally { await browser.close(); }

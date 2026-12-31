@@ -105,7 +105,7 @@ Lever checks that a person is sending. The tool fills the form in and leaves Sub
 
 The list shows one day, today when you open it. Pick another date, press **All days**, or use **Still open from other days** below the list. Search looks through every day. **Send all complete** covers only the day you are looking at.
 
-- **Drag:** drop a job on another column to open it at the step that is left; nothing is sent or changed by dropping. Drag a column by its title, or use the arrow keys on its handle, to change the order. This browser remembers it.
+- **Drag:** drop a job anywhere in **Skipped** or **Saved for later** to put it there, and from those on **Needs you** or **Ready** to move it back to where it was. On any other column it opens at the step that is left. Dropping never sends anything. Drag a column by its title, or use the arrow keys on its handle, to change the order. This browser remembers it.
 - **Scored jobs:** every job that got a score but was not written, by the day it was scored, with its score, the reason and the posting. Tick the ones you like and press **Write**: your lowest score does not count for these. Automatic sending still leaves out anything that scores below it.
 - **Your own links:** paste one or many into **Add job links** at the top of the dashboard, separated by commas, spaces or new lines. **Run only my links** on the home page scores and writes just those, with no search. **Find new jobs** includes them too. A link that scores below your lowest score is not written, and Notifications says so.
 
@@ -146,10 +146,10 @@ To work on the page, in `ui/`:
 |---|---|
 | `bun install` | Once, and after a pull |
 | `bun run fake-server` | The real program with made-up jobs on port 5699. Nothing is sent, opened or copied |
-| `AUTOPILOT_URL=http://127.0.0.1:5699 bun run start` | The page at `https://job-autopilot.localhost`, updated while you type, on those made-up jobs |
+| `AUTOPILOT_URL=http://127.0.0.1:5699 bun run start` | The page at `https://dev.job-autopilot.localhost`, updated while you type, on those made-up jobs |
 | `bun run start` | The same on your own jobs. Start `jobpilot` first. **Buttons send for real** |
 | `bun run test`, `bun run lint`, `bun run fmt` | Tests, checks and formatting |
 
-[Portless](https://portless.sh) gives the page that fixed address. The first time it asks for your password, to use port 443. Every day use stays `http://localhost:5680`.
+[Portless](https://portless.sh) gives the page its address, `https://job-autopilot.localhost`. `jobpilot` starts it when needed, without a password, and it keeps running afterwards. On a new Mac, run `ui/node_modules/.bin/portless trust` once so the browser accepts its certificate. Until then, or when portless cannot start, `http://localhost:5680` opens instead. That address always works.
 
 `npm test` checks everything against a fake application site. Logs: `data/run.log` and `data/n8n.log`.

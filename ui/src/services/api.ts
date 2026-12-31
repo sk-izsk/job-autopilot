@@ -10,6 +10,7 @@ import type {
   Settings,
   SettingsChange,
   Usage,
+  WaitingLink,
 } from '@app-types/api'
 import { queryOptions } from '@tanstack/react-query'
 
@@ -74,7 +75,9 @@ export const settingsQuery = queryOptions({
 
 export const scoredQuery = queryOptions({
   queryKey: ['scored'],
-  queryFn: () => request<{ jobs: ScoredJob[] }>('/api/scored'),
+  queryFn: () => request<{ jobs: ScoredJob[]; waiting?: WaitingLink[] }>('/api/scored'),
+  // A waiting link gets its score while you look.
+  refetchInterval: ({ state }) => (state.data?.waiting?.length ? 5000 : false),
 })
 
 export const postingQuery = (id: number) =>

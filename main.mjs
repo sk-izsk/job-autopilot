@@ -28,7 +28,7 @@ if (args.includes('--no-search')) process.env.AUTOPILOT_NO_SEARCH = '1';
 const limit = args.find(a => a.startsWith('--limit='));
 if (limit) process.env.AUTOPILOT_LIMIT = limit.slice(8);
 const { aiFor, aiChoice, checkSteps, config, DATA, log, path, ROOT, run, saveChoices, STEP_NAMES, TASKS } = await import('./lib.mjs');
-const { PORT, serve } = await import('./server.mjs');
+const { NAME, PORT, serve } = await import('./server.mjs');
 
 if (args.includes('--models')) {
   const say = a => `${a.engine} ${a.model || 'default model'}${a.effort ? `, ${a.effort} effort` : ''}`;
@@ -86,6 +86,17 @@ for (let i = 0; ; i++) {
   if (i > 120) { console.error('n8n did not start. See data/n8n.log'); await close(1); }
   await new Promise(r => setTimeout(r, 1000));
 }
+/** The page's address without a port. Portless keeps running after this closes, for your other projects too. */
+async function address() {
+  const plain = `http://localhost:${PORT}`, portless = (...a) => run(process.execPath, [join(ROOT, 'ui/node_modules/portless/dist/cli.js'), ...a], { timeout: 20_000 });
+  if (process.env.AUTOPILOT_PORT) return plain; // a trial next to the real one must not take its name
+  try {
+    await portless('alias', NAME.replace('.localhost', ''), String(PORT));
+    await portless('proxy', 'start', '--unprivileged', '--https').catch(() => {}); // it also refuses when one runs already, so the next line decides
+    await run('/usr/bin/curl', ['-sfo', '/dev/null', '--max-time', '5', '--retry', '3', '--retry-connrefused', `https://${NAME}`]); // fails too when the Mac does not trust its certificate
+    return `https://${NAME}`;
+  } catch (e) { log(`No short address this time: ${e.message.split('\n')[0]}`); return plain; }
+}
 if (args.includes('--setup')) {
   log(`n8n is open at ${N8N}. Press Ctrl+C here when you are done.`);
   if (!process.env.AUTOPILOT_NO_OPEN) await run('open', [N8N]);
@@ -104,8 +115,9 @@ if (args.includes('--setup')) {
     return notes;
   };
   await serve(() => close(), start);
-  log(`Dashboard: http://localhost:${PORT}   n8n: ${N8N}`);
-  if (!process.env.AUTOPILOT_NO_OPEN) await run('open', [`http://localhost:${PORT}`]);
+  const at = await address();
+  log(`Dashboard: ${at}   n8n: ${N8N}`);
+  if (!process.env.AUTOPILOT_NO_OPEN) await run('open', [at]);
   if (args.includes('--now')) { saveChoices({ ...aiChoice(), limit: config.maxJobs, run: config.run, again: false }); await start().catch(e => console.error(e.message)); }
   else log('Press Find new jobs on the page. Your options are under Settings.');
   log('Press "Finish and close" on the page, or Ctrl+C here, to stop everything.');

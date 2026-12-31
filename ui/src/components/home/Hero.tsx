@@ -25,7 +25,9 @@ export const Hero: React.FC<PropsWithChildren> = ({ children }) => {
   const today = useToday()
   const isRunning = overview?.running ?? false
   const work = isRunning ? getWork({ ...overview!, writing: 0 }) : null
-  const shown = jobs.filter((job) => job.status !== 'dismissed' && isOnDay(job, day, today)).length
+  const shown = jobs.filter(
+    (job) => !['dismissed', 'skipped'].includes(job.status) && isOnDay(job, day, today),
+  ).length
   const applied = countPlaces(jobs, day, today, 'submitted')
   const waiting = countNeedsYou(jobs, day, today)
   const percent = isRunning ? (work?.pct ?? 0) : shown > 0 ? (applied / shown) * 100 : 0

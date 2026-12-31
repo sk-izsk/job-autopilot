@@ -13,11 +13,12 @@ export const GROUPS: { title: string; places: JobStatus[] }[] = [
   { title: 'Problems', places: ['failed'] },
   { title: 'Applied', places: ['submitted'] },
   { title: 'Saved for later', places: ['dismissed'] },
+  { title: 'Skipped', places: ['skipped'] },
 ]
 const OTHER = 'Other'
 
-/** The columns of the board. One without a text for empty is only there when it has jobs. A status this page does not know yet is for you to look at. */
-export const STAGES: { title: string; empty: string | null; groups: string[] }[] = [
+/** The columns of the board, also there when empty so you can drop a job on them. A status this page does not know yet is for you to look at. */
+export const STAGES: { title: string; empty: string; groups: string[] }[] = [
   {
     title: 'Needs you',
     empty: 'Nothing is waiting for you.',
@@ -41,7 +42,12 @@ export const STAGES: { title: string; empty: string | null; groups: string[] }[]
     groups: ['Sending', 'Being written'],
   },
   { title: 'Applied', empty: 'Nothing sent on this day yet.', groups: ['Applied'] },
-  { title: 'Saved for later', empty: null, groups: ['Saved for later'] },
+  {
+    title: 'Saved for later',
+    empty: 'Nothing saved from this day.',
+    groups: ['Saved for later'],
+  },
+  { title: 'Skipped', empty: 'Nothing skipped on this day.', groups: ['Skipped'] },
 ]
 
 /** A written job without a form the program can fill is yours to send. */
@@ -90,7 +96,11 @@ export const getOpenDays = (jobs: Job[], day: Day, today: string) => {
   const counts = new Map<string, number>()
 
   for (const job of jobs) {
-    if (job.day && !isOnDay(job, day, today) && !['submitted', 'dismissed'].includes(job.status)) {
+    if (
+      job.day &&
+      !isOnDay(job, day, today) &&
+      !['submitted', 'dismissed', 'skipped'].includes(job.status)
+    ) {
       counts.set(job.day, (counts.get(job.day) ?? 0) + 1)
     }
   }
@@ -144,14 +154,30 @@ export const getJobActions = (job: Job) => {
     recruiter:
       hasResume &&
       !isMoving &&
-      !is('dismissed') &&
+      !is('dismissed', 'skipped') &&
       !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
     sendEmail: !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
-    applied: !isByHand(job) && !isMoving && !is('submitted'),
-    skip: !isMoving && !is('submitted', 'dismissed'),
-    restore: is('dismissed') && Boolean(job.canRestore),
-    retry: is('failed', 'ready', 'dismissed'),
+    applied: !isMoving && !is('submitted'),
+    later: !isMoving && !is('submitted', 'dismissed'),
+    skip: !isMoving && !is('submitted', 'skipped'),
+    restore: is('dismissed', 'skipped') && Boolean(job.canRestore),
+    retry: is('failed', 'ready', 'dismissed', 'skipped'),
   }
+}
+
+/** What letting go of a job over a column does. Without one the job has a step of its own to finish first. */
+export const getDropAction = (job: Job, stage: string) => {
+  const can = getJobActions(job)
+
+  if (stage === 'Skipped') {
+    return can.skip ? 'skip' : null
+  }
+
+  if (stage === 'Saved for later') {
+    return can.later ? 'later' : null
+  }
+
+  return can.restore && ['Needs you', 'Ready'].includes(stage) ? 'restore' : null
 }
 
 /** For a job you send yourself the page has its own steps, so the program's opening line goes. */
@@ -163,8 +189,22 @@ export const getMessage = (job: Job) =>
       )
     : (job.message ?? '')
 
-export const sortStages = (columns: string[]) =>
-  STAGES.toSorted((a, b) => columns.indexOf(a.title) - columns.indexOf(b.title))
+/** A column that was added after you moved them comes last. */
+export const sortStages = (columns: string[]) => {
+  const getIndex = ({ title }: { title: string }) =>
+    columns.includes(title) ? columns.indexOf(title) : columns.length
+
+  return STAGES.toSorted((a, b) => getIndex(a) - getIndex(b))
+}
+
+/** The next job you can do something for. After the last one it starts again at the first. */
+export const getNextJob = (order: Job[], jobId: number) => {
+  const index = order.findIndex(({ id }) => id === jobId)
+  const isYours = (job: Job) =>
+    STAGES.slice(0, 2).some(({ groups }) => groups.includes(getGroupTitle(job)))
+
+  return [...order.slice(index + 1), ...order.slice(0, Math.max(index, 0))].find(isYours)
+}
 
 /** The jobs in the order of the board, to go from one to the next. */
 export const getBoardOrder = (

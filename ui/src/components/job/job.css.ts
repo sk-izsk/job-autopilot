@@ -1,3 +1,4 @@
+import { row } from '@styles/layout.css'
 import { vars } from '@styles/theme.css'
 import { globalStyle, keyframes, style, styleVariants } from '@vanilla-extract/css'
 
@@ -48,6 +49,46 @@ globalStyle(`${columns} > div:first-child`, { flexGrow: 1.4 })
 globalStyle(`${columns} > div:empty`, { display: 'none' })
 globalStyle(`${columns} > div > *`, { marginBottom: 32 })
 export const last = style({ marginTop: 8, color: color.dim, fontSize: text.small })
+// Numbered steps with their buttons in line, far enough apart to hit the right one.
+export const steps = style({
+  display: 'grid',
+  gap: 16,
+  margin: '16px 0',
+  padding: 0,
+  listStyle: 'none',
+  counterReset: 'step',
+})
+globalStyle(`${steps} > li`, {
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '8px 12px',
+  position: 'relative',
+  minHeight: 28,
+  paddingLeft: 40,
+  counterIncrement: 'step',
+})
+globalStyle(`${steps} > li::before`, {
+  content: 'counter(step)',
+  position: 'absolute',
+  left: 0,
+  top: 0,
+  display: 'grid',
+  placeItems: 'center',
+  width: 28,
+  height: 28,
+  borderRadius: radius.pill,
+  background: color.card,
+  fontSize: text.small,
+  fontWeight: 700,
+})
+globalStyle(`${steps} > li:has(button)::before`, { top: 8 })
+export const paste = style({ paddingTop: 16, borderTop: `1px solid ${color.line}` })
+globalStyle(`${paste} input`, { flex: '1 1 200px', width: 'auto' })
+// The resume and the letter side by side. A letter that is only text takes the whole width.
+export const documents = style({ display: 'flex', flexWrap: 'wrap', gap: '16px 40px' })
+globalStyle(`${documents} ${row}`, { margin: 0 })
+globalStyle(`${documents} > div:has(pre)`, { flexBasis: '100%' })
 export const lineUp = style({ display: 'grid', gap: 8 })
 
 const question = style({

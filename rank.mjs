@@ -1,7 +1,7 @@
 // Step 2: score new jobs with your own TRIAGE.md. A cheap first look drops clear mismatches, then the rest are read in full.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isManualSite } from './form.mjs';
+import { isRefusal, isManualSite } from './form.mjs';
 import { findDirect } from './find.mjs';
 import { allowed, cutoff } from './prepare.mjs';
 import { searched } from './collect.mjs';
@@ -13,6 +13,7 @@ export async function readPosting(job) {
   const out = await run('node', ['browser-extract.mjs', job.url, '--max-chars', '15000'], { cwd: path('careerOps'), timeout: 90_000 });
   const r = JSON.parse(out);
   if (r.error || !r.text) throw new Error(r.error || 'empty page');
+  if (isRefusal(r.title, r.text)) throw new Error('the site turned the program away');
   return r;
 }
 

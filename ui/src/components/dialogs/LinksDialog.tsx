@@ -4,7 +4,7 @@ import { Modal } from '@components/common/Modal'
 import * as styles from '@components/dialogs/dialogs.css'
 import { useDraft } from '@hooks/useDraft'
 import { useRefresh } from '@hooks/useJobAction'
-import { api, settingsQuery } from '@services/api'
+import { api, scoredQuery, settingsQuery } from '@services/api'
 import { closeModal } from '@stores/modalStore'
 import { showToast } from '@stores/toastStore'
 import { box, dim, field } from '@styles/layout.css'
@@ -42,8 +42,9 @@ const LinkForm: React.FC = () => {
       }
 
       void refresh()
-      // The home page counts the links on its button.
+      // The home page counts the links on its button, and Scored jobs lists them.
       void queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey })
+      void queryClient.invalidateQueries({ queryKey: scoredQuery.queryKey })
     },
   })
   const problem = error?.message ?? (data && data.bad.length > 0 ? describe(data) : '')

@@ -3,6 +3,7 @@ import * as board from '@components/board/board.css'
 import { DayPicker } from '@components/board/DayPicker'
 import { SearchBox } from '@components/board/SearchBox'
 import { Button } from '@components/common/Button'
+import { WaitingLinks } from '@components/scored/WaitingLinks'
 import { ScoredItem } from '@components/scored/ScoredItem'
 import * as styles from '@components/scored/scored.css'
 import { useToday } from '@hooks/useClock'
@@ -14,7 +15,7 @@ import { showToast } from '@stores/toastStore'
 import { dim } from '@styles/layout.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { plural, toPlain, toWords } from '@utils/text'
-import { PenLine } from 'lucide-react'
+import { Link2, PenLine } from 'lucide-react'
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -30,15 +31,19 @@ const ScoredScreen: React.FC = () => {
   const queryClient = useQueryClient()
   // Ticks stay while you look at another day.
   const [ticked, setTicked] = useState<number[]>([])
+  const [isOnlyMine, setIsOnlyMine] = useState(false)
   const jobs = data?.jobs ?? NO_JOBS
+  const waiting = data?.waiting ?? []
   const words = toWords(search)
-  const shown = jobs.filter((job) => {
+  const found = jobs.filter((job) => {
     const text = toPlain([job.title, job.company, job.location].join(' '))
 
     return words.length > 0
       ? words.every((word) => text.includes(word))
       : day === '' || job.day === (day ?? today)
   })
+  const mine = found.filter((job) => job.mine)
+  const shown = isOnlyMine ? mine : found
   const chosen = jobs.filter(({ id }) => ticked.includes(id)).map(({ id }) => id)
 
   const write = async () => {
@@ -69,8 +74,13 @@ const ScoredScreen: React.FC = () => {
       <div className={board.tools}>
         <SearchBox />
         <DayPicker jobs={jobs} />
+        <Button aria-pressed={isOnlyMine} onPress={() => setIsOnlyMine(!isOnlyMine)}>
+          <Link2 />
+          Added by you ({mine.length + waiting.length})
+        </Button>
         {data ? <span className={dim}>{plural(shown.length, 'job')}</span> : null}
       </div>
+      {waiting.length > 0 && words.length === 0 ? <WaitingLinks links={waiting} /> : null}
       {shown.length > 0 ? (
         <ul className={styles.list}>
           {shown.map((job) => (
@@ -94,7 +104,9 @@ const ScoredScreen: React.FC = () => {
               ? 'Loading the scored jobs...'
               : words.length > 0
                 ? 'No job matches.'
-                : 'No jobs were scored on this day.'}
+                : isOnlyMine
+                  ? 'None of your own links were scored on this day.'
+                  : 'No jobs were scored on this day.'}
         </p>
       )}
       {chosen.length > 0 ? (

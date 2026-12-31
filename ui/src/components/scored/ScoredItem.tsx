@@ -1,11 +1,16 @@
-import type { ScoredJob } from '@app-types/api'
+import type { JobAction, ScoredJob } from '@app-types/api'
+import { Button } from '@components/common/Button'
 import { ExternalLink } from '@components/common/ExternalLink'
+import { HoldButton } from '@components/common/HoldButton'
 import * as styles from '@components/scored/scored.css'
-import { postingQuery } from '@services/api'
-import { dim } from '@styles/layout.css'
-import { useQuery } from '@tanstack/react-query'
+import { useJobAction } from '@hooks/useJobAction'
+import { postingQuery, scoredQuery } from '@services/api'
+import { dim, row } from '@styles/layout.css'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { cx } from '@utils/cn'
+import { formatDay } from '@utils/dates'
 import { joinParts } from '@utils/text'
-import { ChevronDown, Link2 } from 'lucide-react'
+import { Ban, Check, ChevronDown, CircleCheck, Link2 } from 'lucide-react'
 import React, { useState } from 'react'
 
 const getMark = ({ quick, score, lowest }: ScoredJob) =>
@@ -17,6 +22,12 @@ const getMark = ({ quick, score, lowest }: ScoredJob) =>
 
 const Details: React.FC<{ job: ScoredJob }> = ({ job }) => {
   const { data, isError } = useQuery(postingQuery(job.id))
+  const act = useJobAction(job.id)
+  const queryClient = useQueryClient()
+  const finish = async (action: JobAction) => {
+    await act(action)
+    await queryClient.invalidateQueries({ queryKey: scoredQuery.queryKey })
+  }
 
   return (
     <div className={styles.more}>
@@ -30,6 +41,15 @@ const Details: React.FC<{ job: ScoredJob }> = ({ job }) => {
       <p>
         <ExternalLink href={job.url}>Open the job page</ExternalLink>
       </p>
+      <div className={row}>
+        <Button onPress={() => finish('applied')}>
+          <Check />I already applied
+        </Button>
+        <HoldButton onConfirm={() => finish('skip')}>
+          <Ban />
+          Hold to skip
+        </HoldButton>
+      </div>
       {data ? (
         data.description ? (
           <pre className={styles.posting} tabIndex={0} role="region" aria-label="Job posting">
@@ -78,6 +98,13 @@ export const ScoredItem: React.FC<ScoredItemProps> = ({ job, isChosen, onChoose 
               <span className={styles.tag}>
                 <Link2 />
                 Added by you
+              </span>
+            ) : null}
+            {job.applied ? (
+              <span className={cx(styles.tag, styles.applied)}>
+                <CircleCheck />
+                {job.applied.same ? 'You applied on' : 'Applied for another job here on'}{' '}
+                {formatDay(job.applied.day)}
               </span>
             ) : null}
             <small>{joinParts(job.company, job.location, getMark(job))}</small>

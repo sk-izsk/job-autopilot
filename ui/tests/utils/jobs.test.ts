@@ -2,6 +2,8 @@ import { makeJob } from '@tests/fakeProgram'
 import {
   countNeedsYou,
   getBoardOrder,
+  getNextJob,
+  sortStages,
   getGroupTitle,
   getJobActions,
   getOpenDays,
@@ -101,32 +103,60 @@ describe('the days', () => {
   })
 })
 
+it('puts a column that your saved order does not know at the end', () => {
+  const order = ['Applied', 'Ready', 'Needs you', 'On its way', 'Saved for later']
+
+  expect(sortStages(order).map(({ title }) => title)).toEqual([...order, 'Skipped'])
+})
+
+describe('getNextJob', () => {
+  const order = ['needs_you', 'ready', 'preparing', 'submitted', 'dismissed'].map((status, id) =>
+    makeJob({ id, status }),
+  )
+
+  it('passes over jobs that are on their way, applied or saved for later', () => {
+    expect(order.map(({ id }) => getNextJob(order, id)?.id)).toEqual([1, 0, 0, 0, 0])
+    expect(getNextJob(order.slice(1), 1)).toBeUndefined()
+  })
+})
+
 describe('getJobActions', () => {
   const getOffered = (status: string, part = {}) => {
     const can = getJobActions(makeJob({ status, ...part }))
 
     return (Object.keys(can) as (keyof typeof can)[]).filter((name) =>
-      ['approve', 'reopen', 'applied', 'skip', 'retry', 'recruiter', 'outcome'].includes(name)
+      [
+        'approve',
+        'reopen',
+        'applied',
+        'later',
+        'later',
+        'skip',
+        'retry',
+        'recruiter',
+        'outcome',
+      ].includes(name)
         ? can[name]
         : false,
     )
   }
 
   it.each([
-    ['needs_you', ['recruiter', 'applied', 'skip']],
-    ['your_turn', ['recruiter', 'applied', 'skip']],
-    ['ready', ['approve', 'recruiter', 'applied', 'skip', 'retry']],
-    ['manual', ['recruiter', 'skip']],
-    ['needs_jd', ['recruiter', 'applied', 'skip']],
+    ['needs_you', ['recruiter', 'applied', 'later', 'skip']],
+    ['your_turn', ['recruiter', 'applied', 'later', 'skip']],
+    ['ready', ['approve', 'recruiter', 'applied', 'later', 'skip', 'retry']],
+    ['manual', ['recruiter', 'applied', 'later', 'skip']],
+    ['needs_jd', ['recruiter', 'applied', 'later', 'skip']],
     ['approved', []],
     ['submitting', []],
     ['preparing', []],
     // It may be sent already, so there is no way to simply send it again.
-    ['unconfirmed', ['reopen', 'recruiter', 'applied', 'skip']],
-    ['failed', ['recruiter', 'applied', 'skip', 'retry']],
+    ['unconfirmed', ['reopen', 'recruiter', 'applied', 'later', 'skip']],
+    ['failed', ['recruiter', 'applied', 'later', 'skip', 'retry']],
     ['submitted', ['outcome', 'recruiter']],
-    ['dismissed', ['applied', 'retry']],
-    ['something_new', ['recruiter', 'applied', 'skip']],
+    ['dismissed', ['applied', 'skip', 'retry']],
+    ['skipped', ['applied', 'later', 'retry']],
+    ['something_new', ['recruiter', 'applied', 'later', 'skip']],
   ])('offers the right things for %s', (status, offered) => {
     expect(getOffered(status).toSorted()).toEqual(offered.toSorted())
   })

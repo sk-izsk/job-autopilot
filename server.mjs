@@ -7,14 +7,17 @@ import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, dirname, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
+import { sameTitle } from './find.mjs';
 import { apply, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
-import { aiChoice, aiFor, allSteps, CANCEL, cancellable, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, isMyLink, jobByLink, keepLink, LimitError, log, notice, notices, path, pool, ROOT, run, runCancelled, update, usage } from './lib.mjs';
+import { aiChoice, aiFor, allSteps, CANCEL, cancellable, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, isMyLink, jobByLink, keepLink, LimitError, log, norm, notice, notices, path, pool, ROOT, run, runCancelled, update, usage } from './lib.mjs';
 import { recent, searched } from './collect.mjs';
 import { allowed, answerPage, cutoff, jobFiles, LAST, prepare, usOnly, waiting } from './prepare.mjs';
 import { readInFull } from './rank.mjs';
 import { localDay, OUTCOMES, rememberAnswers, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
 export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
+/** The address without a port, which portless passes on to PORT. See main.mjs. */
+export const NAME = 'job-autopilot.localhost';
 const token = randomBytes(24).toString('hex');
 const FILES = { 'resume.pdf': 'application/pdf', 'cover_letter.pdf': 'application/pdf', 'resume.tex': 'text/plain; charset=utf-8' };
 
@@ -56,7 +59,7 @@ export function splitLinks(text) {
   }
   return { links: [...links], bad };
 }
-const KNOWN = { ready: 'ready to review', manual: 'written, waiting for you to apply', needs_you: 'waiting for your answer', needs_jd: 'waiting for its job description', approved: 'being sent', submitting: 'being sent', your_turn: 'open in a browser window', preparing: 'being written', unconfirmed: 'sent, but not confirmed', failed: 'stopped by a problem', dismissed: 'saved for later' };
+const KNOWN = { ready: 'ready to review', manual: 'written, waiting for you to apply', needs_you: 'waiting for your answer', needs_jd: 'waiting for its job description', approved: 'being sent', submitting: 'being sent', your_turn: 'open in a browser window', preparing: 'being written', unconfirmed: 'sent, but not confirmed', failed: 'stopped by a problem', dismissed: 'saved for later', skipped: 'skipped by you' };
 /** Pasted links that are new go to the next run. For a job it already knows, it only says what happened to it. */
 export function addLinks(links, file = join(INBOX, 'links.txt')) {
   const waiting = new Set((readIf(file).match(/https?:\/\/\S+/g) || []).flatMap(l => URL.canParse(l) ? [canonicalUrl(l)] : [])), fresh = [], known = [];
@@ -103,7 +106,7 @@ function publicJob(j) {
   const { answers, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
   return { id: j.id, day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
     status: j.status, canRestore: !!j.saved_from, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
-    formUrl: form?.url, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
+    formUrl: form?.url, refused: !!form?.refused, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
     questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, help: f.help, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
 }
 
@@ -125,6 +128,7 @@ function markApplied(j, how) {
 
 const agreements = (form, answers) => (form?.fields || []).filter(f => AGREES.test(f.label) && answers?.[f.key]?.value);
 // Automatic sending, chosen on the Settings page. It starts with a run and ends with it. It never accepts an agreement and never sends twice to one company in a week.
+const weekAgo = () => Date.now() - 7 * 864e5;
 let auto = null;
 export function autoSend() {
   if (!auto || process.env.AUTOPILOT_PRACTICE) return;
@@ -132,8 +136,8 @@ export function autoSend() {
   const all = db.prepare(`SELECT * FROM jobs WHERE status IN ('ready','approved','submitting','your_turn','unconfirmed','submitted')`).all();
   // Windows waiting for you do not hold up the rest, until there are six.
   if (all.some(j => ['approved', 'submitting'].includes(j.status)) || all.filter(j => j.status === 'your_turn').length >= 6) return;
-  const name = j => j.company.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), week = Date.now() - 7 * 864e5;
-  const recent = new Set(all.filter(j => ['your_turn', 'unconfirmed'].includes(j.status) || (j.status === 'submitted' && Date.parse(j.applied_at) > week)).map(name));
+  const name = j => norm(j.company);
+  const recent = new Set(all.filter(j => ['your_turn', 'unconfirmed'].includes(j.status) || (j.status === 'submitted' && Date.parse(j.applied_at) > weekAgo())).map(name));
   for (const j of all.filter(j => j.status === 'ready' && j.score >= config.minScore && allowed(j) && !auto.skip.has(j.id) && !recent.has(name(j))).sort((a, b) => b.score - a.score)) {
     const form = JSON.parse(j.form || 'null'), prep = JSON.parse(j.prep || 'null');
     if (!isComplete(j, form, prep) || agreements(form, prep.answers).length) continue;
@@ -183,8 +187,22 @@ function cancel() {
 
 const isScored = j => j.score !== null && ['ranked', 'new'].includes(j.status);
 /** Every job with a score that was not written, best first. "quick" ones only had the first look. */
-const scoredJobs = () => db.prepare(`SELECT id, url, title, company, location, posted, source, source_id, score, tier, reason, status, coalesce(scored_at, found_at) at FROM jobs WHERE status IN ('ranked','new') AND score IS NOT NULL ORDER BY score DESC, id DESC`).all()
-  .map(({ at, status, source_id, ...j }) => ({ ...j, mine: isMyLink({ ...j, source_id }), day: localDay(`${at.replace(' ', 'T')}Z`), quick: status === 'new', lowest: cutoff(j.source) }));
+export function scoredJobs() {
+  const applied = db.prepare(`SELECT title, company, applied_at FROM jobs WHERE status='submitted' ORDER BY applied_at DESC`).all().filter(a => norm(a.company) && Date.parse(a.applied_at) > weekAgo());
+  // The same job first, or else another one at that company.
+  // A link you pasted has no company until it is written, so there the name is looked for in the link and the start of the page.
+  const at = (j, a) => norm(j.company) ? norm(a.company) === norm(j.company) : norm(a.company).length > 3 && (norm(j.url).includes(norm(a.company)) || sameTitle(`${j.title} ${j.start}`, a.company));
+  // Its title can still be that of the page, such as "Engineer - Company".
+  const titles = j => [j.title, ...norm(j.company) ? [] : j.title.split(/\s+[-|–—@]\s+|\s+at\s+/i)].map(norm).filter(Boolean);
+  const before = j => { const there = applied.filter(a => at(j, a)), same = there.find(a => titles(j).includes(norm(a.title))), a = same ?? there[0]; return a ? { day: localDay(a.applied_at), same: !!same } : null; };
+  return db.prepare(`SELECT id, url, title, company, location, posted, source, source_id, score, tier, reason, status, substr(description, 1, 300) start, coalesce(scored_at, found_at) at FROM jobs WHERE status IN ('ranked','new') AND score IS NOT NULL ORDER BY score DESC, id DESC`).all()
+    .map(({ at, status, source_id, start, ...j }) => ({ ...j, applied: before({ ...j, start }), mine: isMyLink({ ...j, source_id }), day: localDay(`${at.replace(' ', 'T')}Z`), quick: status === 'new', lowest: cutoff(j.source) }));
+}
+/** Your pasted links without a score yet: still in the file, or read and waiting for the next run. */
+export const unscoredLinks = (file = join(INBOX, 'links.txt')) => [
+  ...(readIf(file).match(/https?:\/\/\S+/g) || []).map(url => ({ url, title: '', company: '' })),
+  ...db.prepare(`SELECT * FROM jobs WHERE status='new' AND score IS NULL`).all().filter(j => isMyLink(j) && (!j.title || config.profiles.includes(j.profile))).map(({ url, title, company }) => ({ url, title, company })),
+];
 let writing = Promise.resolve();
 /** Writes the jobs you chose under Scored jobs, whatever their score. */
 export function writeChosen(ids) {
@@ -217,6 +235,19 @@ export function writeChosen(ids) {
 }
 
 const looking = new Set();
+/** Takes a job off the board, and remembers where it was for "Move back". */
+function putAside(j, status, message) {
+  if ([status, 'preparing', 'approved', 'submitting', 'submitted'].includes(j.status)) throw new Error('Cannot move this one now');
+  notInRun(j);
+  // Its window may be closed by the time it comes back, and it may have been sent there.
+  const from = ['dismissed', 'skipped'].includes(j.status) ? j.saved_from : JSON.stringify({ status: j.status === 'your_turn' ? 'unconfirmed' : j.status, message: j.message });
+  update(j.id, { status, message, saved_from: from, listed_at: listedAt(j) });
+}
+// The run going on now may still score it, and would put it back in the list.
+const notInRun = j => { if (j.status === 'new' && existsSync(join(DATA, 'running'))) throw new Error('A run is going on and may still score this one. Try again after it.'); };
+// A job from Scored jobs comes on the board today, not on the day it was found.
+const listedAt = j => j.listed_at || (isScored(j) ? new Date().toISOString().slice(0, 19) : null);
+
 const actions = {
   approve(j, { answers }, batch) {
     if (j.status !== 'ready') throw new Error('This job is not ready');
@@ -302,18 +333,18 @@ const actions = {
       tellAbout(j, r.message);
     });
   },
-  applied(j) { markApplied(j, 'Marked applied by you'); },
+  applied(j) {
+    if (['preparing', 'approved', 'submitting', 'submitted'].includes(j.status)) throw new Error('Cannot mark this one now');
+    notInRun(j); update(j.id, { listed_at: listedAt(j), saved_from: null }); markApplied(j, 'Marked applied by you');
+  },
   outcome(j, { value }) {
     if (!j.applied_at || !OUTCOMES.includes(value)) throw new Error('Cannot set that');
     update(j.id, { outcome: value }); writeSheet();
   },
-  skip(j) {
-    if (['dismissed', 'preparing', 'approved', 'submitting', 'submitted'].includes(j.status)) throw new Error('Cannot save this one for later now');
-    // Its window may be closed by the time it comes back, and it may have been sent there.
-    update(j.id, { status: 'dismissed', message: 'You saved this one for later.', saved_from: JSON.stringify({ status: j.status === 'your_turn' ? 'unconfirmed' : j.status, message: j.message }) });
-  },
+  later(j) { putAside(j, 'dismissed', 'You saved this one for later.'); },
+  skip(j) { putAside(j, 'skipped', 'You skipped this one.'); },
   restore(j) {
-    if (j.status !== 'dismissed' || !j.saved_from) throw new Error('Cannot move this one back');
+    if (!['dismissed', 'skipped'].includes(j.status) || !j.saved_from) throw new Error('Cannot move this one back');
     update(j.id, { ...JSON.parse(j.saved_from), saved_from: null });
   },
   /** You found the real application page of a job I could not fill. */
@@ -328,7 +359,7 @@ const actions = {
     write(j);
   },
   retry(j) {
-    if (!['failed', 'ready', 'dismissed'].includes(j.status)) throw new Error('Cannot redo this one now');
+    if (!['failed', 'ready', 'dismissed', 'skipped'].includes(j.status)) throw new Error('Cannot redo this one now');
     update(j.id, { status: 'preparing', message: 'Trying again', form: null });
     write(j);
   },
@@ -344,7 +375,7 @@ export function serve(onFinish, onStart) {
     const send = (code, body, type = 'application/json', more = {}) => { res.writeHead(code, { ...more, 'content-type': type, 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
     try {
       // Only this page, on this Mac, may talk to the server.
-      if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return send(403, { error: 'forbidden' });
+      if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`, NAME].includes(req.headers.host)) return send(403, { error: 'forbidden' });
       const url = new URL(req.url, `http://${req.headers.host}`);
       // The page is built from ui/. The page from before stays at /old, and opens by itself when nothing is built yet.
       const built = join(ROOT, 'ui/dist/index.html');
@@ -360,7 +391,7 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
       if (req.method === 'GET' && url.pathname === '/api/settings') return send(200, settings());
-      if (req.method === 'GET' && url.pathname === '/api/scored') return send(200, { jobs: scoredJobs() });
+      if (req.method === 'GET' && url.pathname === '/api/scored') return send(200, { jobs: scoredJobs(), waiting: unscoredLinks() });
       const posting = /^\/api\/scored\/(\d+)$/.exec(url.pathname);
       if (req.method === 'GET' && posting) return send(200, { description: getJob(Number(posting[1]))?.description || '' });
       if (req.method === 'GET' && url.pathname === '/api/models') return send(200, await allModels());

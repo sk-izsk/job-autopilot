@@ -72,7 +72,7 @@ export function canonicalUrl(raw) {
   if (/lever\.co$|ashbyhq\.com$/.test(u.hostname)) u.pathname = u.pathname.replace(/\/(apply|application)\/?$/, '');
   return u.href.replace(/\/$/, '');
 }
-const norm = s => (s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+export const norm = s => (s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
 
 // shortcut: same company + same title counts as one job, split by location if you ever need both openings
 export function addJob(j) {

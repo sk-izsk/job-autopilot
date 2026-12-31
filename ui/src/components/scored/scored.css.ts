@@ -51,7 +51,13 @@ export const tag = style({
   fontWeight: 700,
   whiteSpace: 'nowrap',
 })
+export const applied = style({
+  background: 'none',
+  color: color.done,
+  boxShadow: `inset 0 0 0 1px ${color.done}`,
+})
 globalStyle(`${tag} > svg`, { width: 14, height: 14 })
+export const waiting = style({ display: 'grid', gap: 8, margin: '8px 0', paddingLeft: 20 })
 export const more = style({ padding: '0 16px 16px 64px', fontSize: text.small })
 export const posting = style({ maxHeight: 400, overflowY: 'auto' })
 // In view on a long list, so you never look for the button.

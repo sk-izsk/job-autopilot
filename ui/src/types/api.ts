@@ -11,6 +11,7 @@ export type JobStatus =
   | 'failed'
   | 'submitted'
   | 'dismissed'
+  | 'skipped'
 
 export interface Question {
   key: string
@@ -63,6 +64,8 @@ export interface Job {
   pages?: number | null
   looking?: boolean
   formUrl?: string | null
+  // The site blocks the program, so only you can open its form.
+  refused?: boolean
   canSubmit: boolean
   captcha?: boolean
   youSubmit?: boolean
@@ -212,6 +215,15 @@ export interface ScoredJob {
   lowest: number
   // You pasted its link.
   mine: boolean
+  // You applied at this company in the last 7 days, for this same job or another one.
+  applied?: { day: string; same: boolean } | null
+}
+
+/** A link you pasted that has no score yet. Its name is known once the page was read. */
+export interface WaitingLink {
+  url: string
+  title: string
+  company: string
 }
 
 export type JobAction =
@@ -225,6 +237,7 @@ export type JobAction =
   | 'outcome'
   | 'show'
   | 'applied'
+  | 'later'
   | 'skip'
   | 'restore'
   | 'retry'

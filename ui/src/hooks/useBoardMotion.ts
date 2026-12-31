@@ -13,6 +13,14 @@ interface Spot {
 // Kept while another page is open, so a job you just approved there still flies when you are back.
 let last: { width: number; spots: Map<string, Spot> } | null = null
 
+// Where you let go of a job that is about to change column.
+let dropped: { id: string; rect: DOMRect } | null = null
+
+/** The job flies from where it was let go, and not from its old column. */
+export const startCardFrom = (id: string, rect: DOMRect) => {
+  dropped = { id, rect }
+}
+
 /** Where an item lies in the board. Unlike its rectangle this ignores running animations. */
 const getSpot = (item: HTMLElement, board: HTMLElement) => {
   let x = 0
@@ -134,7 +142,15 @@ export const useBoardMotion = (boardRef: RefObject<HTMLElement | null>) => {
 
         if (from.stage !== stage) {
           hasArrival = true
-          fly(card, x, y)
+
+          if (dropped?.id === card.id) {
+            const { left, top } = board.getBoundingClientRect()
+            fly(card, dropped.rect.x - left - place.x, dropped.rect.y - top - place.y)
+          } else {
+            fly(card, x, y)
+          }
+
+          dropped = null
         } else if (x || y) {
           card.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], SHIFT)
         }

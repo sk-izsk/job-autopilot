@@ -17,7 +17,7 @@ interface BoardColumnProps extends PropsWithChildren {
   count: number
   dragged: Dragged
   onDrag: (dragged: Dragged) => void
-  onDropJob: (jobId: number) => void
+  onDropJob: (jobId: number, from?: DOMRect) => void
 }
 
 export const BoardColumn: React.FC<BoardColumnProps> = ({
@@ -71,7 +71,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = ({
           moveColumn(dragged.stage, stage)
         } else {
           setOrigin(event.currentTarget)
-          onDropJob(dragged.jobId)
+          onDropJob(dragged.jobId, from)
         }
       }}
     >

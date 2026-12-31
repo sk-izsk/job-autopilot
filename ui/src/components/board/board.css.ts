@@ -46,12 +46,21 @@ export const board = style({
   position: 'relative',
   display: 'grid',
   gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-  alignItems: 'start',
+  // Every column is as tall as the tallest, so a job can be let go anywhere below its title.
+  alignItems: 'stretch',
   gap: 16,
   '@media': {
     '(min-width: 1101px)': {
       selectors: {
         '&:has(> :nth-child(5))': { gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' },
+        // Six do not fit next to each other on a small screen, so there they make two even rows.
+        '&:has(> :nth-child(6))': { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
+      },
+    },
+    '(min-width: 1400px)': {
+      minHeight: '70vh',
+      selectors: {
+        '&:has(> :nth-child(6))': { gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' },
       },
     },
     '(max-width: 1100px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },

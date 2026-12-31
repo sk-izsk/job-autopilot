@@ -30,7 +30,7 @@ export function cleanUp(now = Date.now()) {
     const dir = join(APPLICATIONS, d.name), newest = Math.max(0, ...readdirSync(dir).map(f => statSync(join(dir, f)).mtimeMs));
     if (now - newest < config.keepFilesDays * 864e5) continue;
     rmSync(dir, { recursive: true });
-    db.prepare(`UPDATE jobs SET status='dismissed', saved_from=NULL, message='Its documents were old, so they were deleted.' WHERE id=? AND status<>'submitted'`).run(Number(id));
+    db.prepare(`UPDATE jobs SET status=CASE status WHEN 'skipped' THEN status ELSE 'dismissed' END, saved_from=NULL, message='Its documents were old, so they were deleted.' WHERE id=? AND status<>'submitted'`).run(Number(id));
     log(`Deleted documents older than ${config.keepFilesDays} days: ${d.name}`);
   }
 }
@@ -197,7 +197,7 @@ ${[...mode.refs, 'trap-block', 'cover-letter', 'app-answers', 'outreach'].map(f 
   if (r.cover_latex) await pdf(r.cover_latex, dir, cover, master);
   // The skill bans first person on the resume, but the AI slips now and then.
   const slip = r.resume_latex.split('\\begin{document}').at(-1).match(/[^\n]*(?<![-\/.])\b(I|my|me|we|our)\b(?![-\/.}])[^\n]*/)?.[0].trim();
-  const message = [!form.fields && (form.account ? 'You submit this one: this site needs your own account. Open the application page below, your documents are ready.' : 'You submit this one: no form I can fill on this page.'), slip && `Resume uses first person, press "Write it again" or fix it: ${slip.slice(0, 160)}`, leaked(mine, [r.resume_latex, r.cover_latex, prep.cover_text, prep.email_body].join(' ')) && 'Your phone or address is in a document, press "Write it again".', prep.pages > 2 && `Resume is ${prep.pages} pages`].filter(Boolean).join(' ');
+  const message = [!form.fields && (form.account ? 'You submit this one: this site needs your own account. Open the application page below, your documents are ready.' : form.refused ? 'You submit this one: the site turned the program away.' : 'You submit this one: no form I can fill on this page.'), slip && `Resume uses first person, press "Write it again" or fix it: ${slip.slice(0, 160)}`, leaked(mine, [r.resume_latex, r.cover_latex, prep.cover_text, prep.email_body].join(' ')) && 'Your phone or address is in a document, press "Write it again".', prep.pages > 2 && `Resume is ${prep.pages} pages`].filter(Boolean).join(' ');
   update(id, { ...saved, prep: JSON.stringify(prep), status: 'ready', message });
 }
 
