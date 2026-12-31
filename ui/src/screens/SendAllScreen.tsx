@@ -1,0 +1,94 @@
+import type { Job } from '@app-types/api'
+import { Button } from '@components/common/Button'
+import { button } from '@components/common/button.css'
+import * as styles from '@components/job/sendAll.css'
+import { useRefresh } from '@hooks/useJobAction'
+import { useCompleteJobs } from '@hooks/useOverview'
+import { getJobPath, PATHS } from '@routes/paths'
+import { api } from '@services/api'
+import { showToast } from '@stores/toastStore'
+import { dim, pick, row, warning } from '@styles/layout.css'
+import { getHost } from '@utils/links'
+import { plural } from '@utils/text'
+import React, { useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+
+// A tick is for the agreements you saw. When they change, the job starts unticked again.
+const getTickName = ({ id, agreements }: Job) => [id, ...agreements].join('|')
+
+const SendAllScreen: React.FC = () => {
+  const jobs = useCompleteJobs()
+  const navigate = useNavigate()
+  const refresh = useRefresh()
+  const [ticks, setTicks] = useState<Record<string, boolean>>({})
+  // Nobody agrees to something for you.
+  const isTicked = (job: Job) => ticks[getTickName(job)] ?? job.agreements.length === 0
+  const chosen = jobs.filter(isTicked)
+
+  const send = async () => {
+    if (chosen.length === 0) {
+      showToast('Tick at least one job', false)
+      return
+    }
+
+    const { sending, failed } = await api.sendAll(chosen.map(({ id }) => id))
+
+    showToast(
+      `Sending ${sending}. A window that needs you stays open.${failed.length > 0 ? ` Not sent: ${failed.join('; ')}` : ''}`,
+    )
+    await refresh()
+    void navigate(PATHS.home)
+  }
+
+  return (
+    <section>
+      <h2>Send all complete applications</h2>
+      <p>
+        Every required question is answered. Untick any you do not want. Jobs that include an
+        agreement start unticked: tick them if you accept it.
+      </p>
+      {jobs.length === 0 ? (
+        <p className={dim}>No complete applications on this day.</p>
+      ) : (
+        <>
+          <ul className={styles.list}>
+            {jobs.map((job) => (
+              <li key={job.id} className={styles.item}>
+                <label className={pick}>
+                  <input
+                    type="checkbox"
+                    checked={isTicked(job)}
+                    onChange={({ target }) =>
+                      setTicks((current) => ({ ...current, [getTickName(job)]: target.checked }))
+                    }
+                  />
+                  <span>
+                    {job.company}: {job.title}
+                    <small>
+                      {job.score}/100 · sends to {getHost(job.formUrl)}
+                    </small>
+                    {job.agreements.map((agreement) => (
+                      <small key={agreement} className={warning}>
+                        You would be agreeing to: {agreement}
+                      </small>
+                    ))}
+                  </span>
+                </label>
+                <Link className={button} to={getJobPath(job.id)}>
+                  Open
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className={row}>
+            <Button tone="go" onPress={send}>
+              Send {plural(chosen.length, 'application')}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+export default SendAllScreen

@@ -1,0 +1,455 @@
+import App from '@/App'
+import { useDraftStore } from '@stores/draftStore'
+import { makeJob, makeQuestion, SETTINGS, startFakeProgram } from '@tests/fakeProgram'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const open = (address = '') => {
+  window.location.hash = address
+  return render(<App />)
+}
+
+/** The page asks for news every 3 seconds. */
+const waitForNews = () => act(() => vi.advanceTimersByTimeAsync(3100))
+const useFastClock = () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('nothing is sent by accident', () => {
+  it('sends once for a double click, with every field in it', async () => {
+    const program = startFakeProgram([
+      makeJob({
+        questions: [
+          makeQuestion({ value: 'Alex' }),
+          makeQuestion({ key: 'phone', label: 'Phone', required: false }),
+          makeQuestion({ key: 'ok', label: 'Agree', type: 'checkbox' }),
+        ],
+      }),
+    ])
+    let finish: (value?: unknown) => void = () => undefined
+    program.answer('/api/jobs/7/approve', () => new Promise((done) => (finish = done)))
+    open('#7')
+
+    const button = await screen.findByRole('button', { name: 'Approve and submit' })
+    // Both clicks come before React can draw anything.
+    act(() => {
+      button.click()
+      button.click()
+    })
+    await waitFor(() => expect(button).toBeDisabled())
+    finish()
+    await waitFor(() => expect(button).toBeEnabled())
+
+    expect(program.getPosts('/api/jobs/7/approve')).toEqual([
+      { path: '/api/jobs/7/approve', body: { answers: { name: 'Alex', phone: '', ok: '' } } },
+    ])
+  })
+
+  it('does not try again after a refusal or a lost connection', async () => {
+    const user = useFastClock()
+    const program = startFakeProgram([makeJob()])
+    program.answer('/api/jobs/7/approve', () => {
+      throw new Error('This job is not ready')
+    })
+    open('#7')
+
+    await user.click(await screen.findByRole('button', { name: 'Approve and submit' }))
+    expect(await screen.findByText('This job is not ready')).toBeVisible()
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+
+    expect(program.getPosts('/api/jobs/7/approve')).toHaveLength(1)
+  })
+
+  it('sends even when the browser believes it is offline, instead of later', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const program = startFakeProgram([makeJob()])
+    open('#7')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and submit' }))
+
+    expect(program.getPosts('/api/jobs/7/approve')).toHaveLength(1)
+  })
+
+  it('only opens an unconfirmed job again, filled in', async () => {
+    startFakeProgram([makeJob({ status: 'unconfirmed' })])
+    open('#7')
+
+    expect(await screen.findByRole('button', { name: 'Open it filled in' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /submit|send/i })).toBeNull()
+  })
+
+  it('has a Stop sending button on every screen while sending is automatic', async () => {
+    const program = startFakeProgram([makeJob()], { auto: true })
+
+    for (const address of ['', '#7', '#all', '#settings', '#usage']) {
+      const page = open(address)
+
+      expect(await screen.findByRole('button', { name: 'Stop sending' })).toBeVisible()
+      page.unmount()
+    }
+
+    open('#settings')
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop sending' }))
+    expect(program.getPosts('/api/auto-off')).toHaveLength(1)
+  })
+
+  it('says that nothing is sent in practice mode', async () => {
+    startFakeProgram([], { practice: true })
+    open('#settings')
+
+    expect(await screen.findByText(/PRACTICE: nothing is sent/)).toBeVisible()
+  })
+})
+
+describe('Send all', () => {
+  it('leaves a job with an agreement for you to tick', async () => {
+    const program = startFakeProgram([
+      makeJob({ id: 1, company: 'Plain', complete: true }),
+      makeJob({ id: 2, company: 'Lawyers', complete: true, agreements: ['Arbitration → yes'] }),
+    ])
+    program.answer('/api/send-all', () => ({ sending: 1, failed: [] }))
+    open('#all')
+
+    const lawyers = await screen.findByRole('checkbox', { name: /Lawyers/ })
+    expect(lawyers).not.toBeChecked()
+    expect(screen.getByText('You would be agreeing to: Arbitration → yes')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Send 1 application' }))
+
+    expect(program.getPosts('/api/send-all')).toEqual([
+      { path: '/api/send-all', body: { ids: [1] } },
+    ])
+  })
+
+  it('forgets your tick when the agreements change', async () => {
+    const user = useFastClock()
+    const job = makeJob({ complete: true, agreements: ['Arbitration → yes'] })
+    const program = startFakeProgram([job])
+    open('#all')
+
+    await user.click(await screen.findByRole('checkbox', { name: /Otter/ }))
+    expect(screen.getByRole('button', { name: 'Send 1 application' })).toBeVisible()
+    program.overview.jobs = [{ ...job, agreements: ['Something else → yes'] }]
+    await waitForNews()
+
+    expect(screen.getByRole('button', { name: 'Send 0 applications' })).toBeVisible()
+  })
+})
+
+describe('typing is never lost', () => {
+  it('keeps the text, the field and the cursor while news comes in', async () => {
+    const user = useFastClock()
+    const job = makeJob({ questions: [makeQuestion()] })
+    const program = startFakeProgram([job])
+    open('#7')
+
+    const field = await screen.findByRole<HTMLInputElement>('textbox', { name: /Full name/ })
+    await user.type(field, 'Alex')
+    field.setSelectionRange(2, 2)
+    program.overview.jobs = [{ ...job, message: 'Something changed' }, makeJob({ id: 8 })]
+    await waitForNews()
+
+    expect(await screen.findByText('Something changed')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: /Full name/ })).toBe(field)
+    expect(field).toHaveValue('Alex')
+    expect(field).toHaveFocus()
+    expect(field.selectionStart).toBe(2)
+  })
+
+  it('keeps the text after a failed request and after a visit to another page', async () => {
+    const program = startFakeProgram([makeJob({ questions: [makeQuestion()] })])
+    program.answer('/api/jobs/7/approve', () => {
+      throw new Error('Still needs an answer: Email')
+    })
+    open('#7')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: /Full name/ }), 'Alex')
+    await userEvent.click(screen.getByRole('button', { name: 'Approve and submit' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Token use' }))
+    await userEvent.click(screen.getByRole('link', { name: /Frontend engineer/ }))
+
+    expect(await screen.findByRole('textbox', { name: /Full name/ })).toHaveValue('Alex')
+  })
+
+  it('keeps the text when a document opens, which the old page did not', async () => {
+    startFakeProgram([makeJob({ questions: [makeQuestion()] })])
+    open('#7')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: /Full name/ }), 'Alex')
+    await userEvent.click(screen.getByRole('button', { name: 'Open resume' }))
+
+    expect(screen.getByRole('textbox', { name: /Full name/ })).toHaveValue('Alex')
+  })
+
+  it('shows a newer value from the program, such as your backup email', async () => {
+    const user = useFastClock()
+    const question = makeQuestion({ value: 'one@example.com' })
+    const job = makeJob({ questions: [question] })
+    const program = startFakeProgram([job])
+    open('#7')
+
+    await user.type(await screen.findByRole('textbox', { name: /Full name/ }), 'x')
+    program.overview.jobs = [{ ...job, questions: [{ ...question, value: 'two@example.com' }] }]
+    await waitForNews()
+
+    expect(screen.getByRole('textbox', { name: /Full name/ })).toHaveValue('two@example.com')
+  })
+})
+
+describe('a question', () => {
+  it('suggests the last answer and waits for you', async () => {
+    const last = { answer: 'no', from: 'Kiln & Clay' }
+    startFakeProgram([
+      makeJob({
+        questions: [makeQuestion({ label: 'Visa?', type: 'select', options: ['Yes', 'No'], last })],
+      }),
+    ])
+    open('#7')
+
+    const field = await screen.findByRole('combobox', { name: /Visa/ })
+    expect(field).toHaveValue('')
+    expect(screen.getByText('Required: needs your answer')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Use this' }))
+
+    expect(field).toHaveValue('No')
+  })
+
+  it('sends the skill answers numbered, then forgets them', async () => {
+    const program = startFakeProgram([
+      makeJob({ status: 'needs_you', gap_questions: ['GraphQL?', 'Rust?'] }),
+    ])
+    open('#7')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'GraphQL?' }), 'Two years')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(program.getPosts('/api/jobs/7/answer')[0].body).toEqual({
+      text: '1. Two years\n2. skip',
+      remember: true,
+      trapOk: false,
+    })
+    await waitFor(() => expect(useDraftStore.getState().drafts).toEqual({}))
+  })
+
+  it('shows text from the internet as text', async () => {
+    startFakeProgram([
+      makeJob({ message: '<img src=x onerror=alert(1)>', url: 'javascript:alert(1)' }),
+    ])
+    open('#7')
+
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeVisible()
+    expect(document.querySelector('img, a[href^="javascript"]')).toBeNull()
+  })
+})
+
+describe('job links', () => {
+  it('sends the raw text with Enter and leaves the bad ones in the box', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/link', () => ({ added: 1, known: [], bad: ['nope'] }))
+    open()
+
+    const box = await screen.findByRole('textbox', { name: /Job links/ })
+    fireEvent.change(box, { target: { value: 'https://a.com/1,2 nope' } })
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
+    expect(program.posts).toHaveLength(0)
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    await waitFor(() => expect(box).toHaveValue('nope'))
+    expect(program.getPosts('/api/link')).toEqual([
+      { path: '/api/link', body: { urls: 'https://a.com/1,2 nope' } },
+    ])
+    expect(screen.getByText(/1 link saved for the next run. Still in the box/)).toBeVisible()
+  })
+})
+
+describe('addresses', () => {
+  it.each([
+    ['#7', 'Frontend engineer'],
+    ['#/7', 'Frontend engineer'],
+    ['#all', 'Send all complete applications'],
+    ['#settings', 'Settings'],
+    ['#usage', 'Token use'],
+    ['', 'Find new jobs and apply'],
+    ['#999', 'Find new jobs and apply'],
+  ])('opens "%s"', async (address, title) => {
+    startFakeProgram([makeJob()])
+    open(address)
+
+    expect(await screen.findByRole('heading', { level: 2, name: title })).toBeVisible()
+  })
+})
+
+describe('Settings', () => {
+  const openSettings = async () => {
+    open('#settings')
+    return screen.findByRole('spinbutton', { name: 'Lowest score' })
+  }
+
+  it('saves any number you type, not only the shortcuts', async () => {
+    const program = startFakeProgram()
+    const score = await openSettings()
+
+    await userEvent.clear(score)
+    await userEvent.type(score, '73')
+    expect(program.getPosts('/api/settings')).toHaveLength(0)
+    await userEvent.tab()
+
+    await waitFor(() =>
+      expect(program.getPosts('/api/settings')[0]?.body).toEqual({ minScore: 73 }),
+    )
+    expect(await screen.findByText('Saved')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '70' }))
+    expect(program.getPosts('/api/settings').at(-1)?.body).toEqual({ minScore: 70 })
+  })
+
+  it('keeps Not saved visible until that value is right', async () => {
+    const program = startFakeProgram()
+    const score = await openSettings()
+    program.answer('/api/settings', (body) => {
+      if (Number(body.minScore) > 100) {
+        throw new Error('The lowest score is a number from 0 to 100')
+      }
+      return { ...SETTINGS, ...body }
+    })
+
+    await userEvent.clear(score)
+    await userEvent.type(score, '500{Tab}')
+    expect(await screen.findByText(/^Not saved: The lowest score/)).toBeVisible()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Tech support' }))
+    await waitFor(() => expect(program.getPosts('/api/settings')).toHaveLength(2))
+    expect(screen.getByText(/^Not saved/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '70' }))
+
+    expect(await screen.findByText('Saved')).toBeVisible()
+  })
+
+  it('takes an exact model name and keeps it chosen', async () => {
+    const program = startFakeProgram()
+    await openSettings()
+
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Your AI: Model' }),
+      'Another model...',
+    )
+    const name = screen.getByRole('textbox', { name: 'Your AI: exact model name' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'opus-next{Enter}')
+
+    expect(program.getPosts('/api/settings').at(-1)?.body).toEqual({
+      simple: { engine: 'claude', model: 'opus-next', effort: 'high' },
+    })
+    expect(screen.getByRole('combobox', { name: 'Your AI: Model' })).toHaveValue('opus-next')
+  })
+
+  it('shows an AI that is not installed without letting you choose it', async () => {
+    startFakeProgram()
+    await openSettings()
+
+    expect(screen.getByRole('option', { name: 'Gemini (not installed)' })).toBeDisabled()
+  })
+
+  it('keeps the choices per step when you turn them off and on', async () => {
+    startFakeProgram()
+    await openSettings()
+    const advanced = screen.getByRole('checkbox', { name: /Use a different AI for each step/ })
+    const getModel = () => screen.getByRole('combobox', { name: 'Full scoring: Model' })
+
+    await userEvent.click(advanced)
+    expect(getModel()).toHaveValue('typed-by-hand')
+    await userEvent.click(advanced)
+    expect(screen.queryByRole('combobox', { name: 'Full scoring: Model' })).toBeNull()
+    await userEvent.click(advanced)
+    expect(getModel()).toHaveValue('typed-by-hand')
+  })
+
+  it('does not wait for the Apify credit', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/apify', () => new Promise(() => undefined))
+
+    expect(await openSettings()).toBeVisible()
+    expect(screen.getByText('Checking your credit...')).toBeVisible()
+  })
+})
+
+describe('the program', () => {
+  it('keeps the rest of the page when one screen fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const program = startFakeProgram([makeJob()], { auto: true })
+    program.answer('/api/usage?days=1', () => ({}))
+    open('#usage')
+
+    expect(await screen.findByText('This page stopped working')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Stop sending' })).toBeVisible()
+    await userEvent.click(screen.getByRole('link', { name: 'Home' }))
+    expect(await screen.findByRole('button', { name: 'Find new jobs' })).toBeVisible()
+  })
+
+  it('asks before closing while something is being sent', async () => {
+    const program = startFakeProgram()
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    program.answer('/api/finish', ({ force }) => {
+      if (!force) {
+        throw Object.assign(new Error('2 application(s) still being sent'), { code: 409 })
+      }
+    })
+    open()
+
+    const finish = await screen.findByRole('button', { name: 'Finish and close' })
+    await userEvent.click(finish)
+    expect(program.getPosts('/api/finish').map(({ body }) => body)).toEqual([{}])
+    confirm.mockReturnValue(true)
+    await userEvent.click(finish)
+
+    expect(program.getPosts('/api/finish').at(-1)?.body).toEqual({ force: true })
+    expect(await screen.findByText('Closed. You can close this tab.')).toBeVisible()
+  })
+
+  it('says what to do when it is gone, and picks up again when it is back', async () => {
+    useFastClock()
+    const program = startFakeProgram([makeJob()])
+    const working = globalThis.fetch
+    open('#7')
+    await screen.findByRole('heading', { name: 'Frontend engineer' })
+
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')))
+    await waitForNews()
+    expect(await screen.findByText(/^Stopped. Run jobpilot in the terminal/)).toBeVisible()
+    vi.stubGlobal('fetch', working)
+    await waitForNews()
+
+    expect(await screen.findByText(/^1 ready/)).toBeVisible()
+    expect(program.posts).toHaveLength(0)
+  })
+
+  it('does not offer a second run while one is going', async () => {
+    startFakeProgram([], {
+      running: true,
+      progress: { text: 'Scoring', done: 0, total: 0, pct: 40 },
+    })
+    open()
+
+    expect(await screen.findByRole('heading', { name: 'Working on it' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Find new jobs' })).toBeNull()
+    expect(within(screen.getByRole('banner')).getByText('40%')).toBeVisible()
+  })
+
+  it('sends the secret in a header and nowhere else', async () => {
+    startFakeProgram([makeJob()])
+    open()
+    await screen.findByRole('link', { name: /Frontend engineer/ })
+
+    for (const [path, options] of vi.mocked(fetch).mock.calls) {
+      expect(String(path)).not.toContain('secret')
+      expect(new Headers(options?.headers).get('x-token')).toBe('secret')
+    }
+    expect(JSON.stringify(localStorage)).not.toContain('secret')
+  })
+})

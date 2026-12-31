@@ -1,0 +1,122 @@
+import type { Question } from '@app-types/api'
+import { Button } from '@components/common/Button'
+import * as styles from '@components/job/job.css'
+import { useDraft } from '@hooks/useDraft'
+import { check, field } from '@styles/layout.css'
+import {
+  getFieldState,
+  getHint,
+  getLabel,
+  getPicked,
+  toFieldValue,
+  toSuggestion,
+} from '@utils/answers'
+import { getAnswerDraft } from '@utils/drafts'
+import React, { useId } from 'react'
+
+interface AnswerFieldProps {
+  jobId: number
+  question: Question
+}
+
+export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => {
+  const id = useId()
+  const hintId = useId()
+  const [saved, setValue] = useDraft(getAnswerDraft(jobId, question), question.value)
+  const { type, last } = question
+  const options = question.options ?? []
+  const value = toFieldValue(question, saved)
+  const state = getFieldState(question, value)
+  const label = getLabel(question)
+  const suggestion = toSuggestion(question)
+  const hint = (
+    <span id={hintId} className={styles.hints[state]}>
+      {getHint(question)}
+    </span>
+  )
+  const props = {
+    id,
+    className: field,
+    value,
+    required: question.required,
+    'aria-describedby': state === 'answered' ? undefined : hintId,
+    onChange: (event: { target: { value: string } }) => setValue(event.target.value),
+  }
+
+  if (type === 'checkbox') {
+    return (
+      <div className={styles.questions[state]}>
+        <label className={check}>
+          <input
+            type="checkbox"
+            checked={value === 'yes'}
+            onChange={(event) => setValue(event.target.checked ? 'yes' : '')}
+          />
+          <span>
+            {label} {hint}
+          </span>
+        </label>
+      </div>
+    )
+  }
+
+  if (type === 'checkboxes') {
+    const picked = getPicked(options, value)
+
+    return (
+      <fieldset className={styles.questions[state]}>
+        <legend>
+          {label} {hint}
+        </legend>
+        {options.map((option) => (
+          <label key={option} className={check}>
+            <input
+              type="checkbox"
+              checked={picked.includes(option)}
+              onChange={({ target }) =>
+                setValue(
+                  options
+                    .filter((name) => (name === option ? target.checked : picked.includes(name)))
+                    .join('\n'),
+                )
+              }
+            />
+            {option}
+          </label>
+        ))}
+      </fieldset>
+    )
+  }
+
+  return (
+    <div className={styles.questions[state]}>
+      <label className={styles.label} htmlFor={id}>
+        {label} {hint}
+      </label>
+      {options.length > 0 ? (
+        <select {...props}>
+          <option value="">Choose...</option>
+          {options.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </select>
+      ) : type === 'textarea' ? (
+        <textarea {...props} />
+      ) : (
+        // A saved answer can be words, such as "Two weeks" for a date, so every other type is text.
+        <input {...props} type="text" />
+      )}
+      {/* Answers that can differ per job are only suggested. You decide. */}
+      {last && !question.value ? (
+        <div className={styles.last}>
+          Last time ({last.from}): {last.answer}{' '}
+          {suggestion ? (
+            <Button tone="small" onPress={() => setValue(suggestion)}>
+              Use this
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
