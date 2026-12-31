@@ -1,5 +1,14 @@
 import { makeJob } from '@tests/fakeProgram'
-import { getGroupTitle, getJobActions, getOpenDays, groupJobs, GROUPS, isOnDay } from '@utils/jobs'
+import {
+  countNeedsYou,
+  getBoardOrder,
+  getGroupTitle,
+  getJobActions,
+  getOpenDays,
+  groupJobs,
+  GROUPS,
+  isOnDay,
+} from '@utils/jobs'
 import { describe, expect, it } from 'vitest'
 
 const TODAY = '2026-12-30'
@@ -49,6 +58,21 @@ describe('the groups', () => {
     expect(find('societe', 'engineer')).toEqual([1])
     expect(find('societe', 'plumber')).toEqual([])
     expect(find('review')).toEqual([1, 2])
+  })
+})
+
+describe('the board', () => {
+  const statuses = [...GROUPS.flatMap(({ places }) => places), 'something_new']
+  const jobs = statuses.map((status, id) => makeJob({ id, status, day: TODAY }))
+
+  it('has a column for every status, also for one it does not know', () => {
+    const ids = getBoardOrder(jobs, [], null, TODAY).map(({ id }) => id)
+
+    expect(ids.toSorted((a, b) => a - b)).toEqual(jobs.map(({ id }) => id))
+  })
+
+  it('counts what needs you', () => {
+    expect(countNeedsYou(jobs, null, TODAY)).toBe(6)
   })
 })
 

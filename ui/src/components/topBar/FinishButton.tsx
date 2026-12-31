@@ -2,6 +2,7 @@ import { Button } from '@components/common/Button'
 import { useOverview } from '@hooks/useOverview'
 import { api, ApiError } from '@services/api'
 import { useProgramStore } from '@stores/programStore'
+import { Power } from 'lucide-react'
 import React from 'react'
 
 const finish = async () => {
@@ -28,6 +29,7 @@ export const FinishButton: React.FC = () => {
 
   return (
     <Button onPress={finish} disabled={isClosed}>
+      <Power />
       Finish and close
     </Button>
   )

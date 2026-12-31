@@ -1,4 +1,4 @@
-import { Button } from '@components/common/Button'
+import { PillGroup } from '@components/common/PillGroup'
 import * as styles from '@components/settings/settings.css'
 import { useCommit } from '@hooks/useCommit'
 import { field } from '@styles/layout.css'
@@ -41,15 +41,12 @@ export const NumberSetting: React.FC<NumberSettingProps> = ({
         value={value}
         onChange={(event) => onType(event.target.value)}
       />
-      {shortcuts.map((shortcut) => (
-        <Button
-          key={shortcut}
-          aria-pressed={value === String(shortcut)}
-          onPress={() => onSave(String(shortcut))}
-        >
-          {shortcut}
-        </Button>
-      ))}
+      <PillGroup
+        label={`${label}, shortcuts`}
+        options={shortcuts.map((shortcut) => ({ value: String(shortcut), title: `${shortcut}` }))}
+        chosen={value}
+        onChoose={(shortcut) => void onSave(shortcut)}
+      />
     </>
   )
 }

@@ -1,7 +1,7 @@
 import App from '@/App'
 import { useDraftStore } from '@stores/draftStore'
 import { makeJob, makeQuestion, SETTINGS, startFakeProgram } from '@tests/fakeProgram'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,6 +12,11 @@ const open = (address = '') => {
 
 /** The page asks for news every 3 seconds. */
 const waitForNews = () => act(() => vi.advanceTimersByTimeAsync(3100))
+/** Keeps a button pressed for as long as it asks. */
+const hold = async (name: string) => {
+  fireEvent.pointerDown(screen.getByRole('button', { name }), { button: 0 })
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+}
 const useFastClock = () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   return userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -110,6 +115,7 @@ describe('nothing is sent by accident', () => {
 
 describe('Send all', () => {
   it('leaves a job with an agreement for you to tick', async () => {
+    useFastClock()
     const program = startFakeProgram([
       makeJob({ id: 1, company: 'Plain', complete: true }),
       makeJob({ id: 2, company: 'Lawyers', complete: true, agreements: ['Arbitration → yes'] }),
@@ -120,7 +126,7 @@ describe('Send all', () => {
     const lawyers = await screen.findByRole('checkbox', { name: /Lawyers/ })
     expect(lawyers).not.toBeChecked()
     expect(screen.getByText('You would be agreeing to: Arbitration → yes')).toBeVisible()
-    await userEvent.click(screen.getByRole('button', { name: 'Send 1 application' }))
+    await hold('Hold to send 1 application')
 
     expect(program.getPosts('/api/send-all')).toEqual([
       { path: '/api/send-all', body: { ids: [1] } },
@@ -134,17 +140,64 @@ describe('Send all', () => {
     open('#all')
 
     await user.click(await screen.findByRole('checkbox', { name: /Otter/ }))
-    expect(screen.getByRole('button', { name: 'Send 1 application' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Hold to send 1 application' })).toBeVisible()
     program.overview.jobs = [{ ...job, agreements: ['Something else → yes'] }]
     await waitForNews()
 
-    expect(screen.getByRole('button', { name: 'Send 0 applications' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Hold to send 0 applications' })).toBeVisible()
+  })
+})
+
+describe('hold to confirm', () => {
+  const openJob = async () => {
+    const user = useFastClock()
+    const program = startFakeProgram([makeJob()])
+    open('#7')
+    const button = await screen.findByRole('button', { name: 'Hold to skip this job' })
+
+    return { user, button, getSkips: () => program.getPosts('/api/jobs/7/skip').length }
+  }
+
+  it('does nothing for a click or when you let go too early', async () => {
+    const { user, button, getSkips } = await openJob()
+
+    await user.pointer({ keys: '[MouseLeft]', target: button })
+    fireEvent.pointerDown(button, { button: 0 })
+    await act(() => vi.advanceTimersByTimeAsync(600))
+    fireEvent.pointerUp(button)
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+
+    expect(getSkips()).toBe(0)
+  })
+
+  it.each(['Enter', ' '])('works once by holding the key "%s"', async (key) => {
+    const { button, getSkips } = await openJob()
+
+    button.focus()
+    fireEvent.keyDown(button, { key })
+    await act(() => vi.advanceTimersByTimeAsync(600))
+    expect(getSkips()).toBe(0)
+    fireEvent.keyDown(button, { key, repeat: true })
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+
+    expect(getSkips()).toBe(1)
+  })
+
+  it('asks a screen reader, which cannot hold, to press twice', async () => {
+    const { button, getSkips } = await openJob()
+
+    fireEvent.click(button, { detail: 0 })
+    expect(await screen.findByText('Press it once more to confirm')).toBeVisible()
+    expect(getSkips()).toBe(0)
+    fireEvent.click(button, { detail: 0 })
+
+    await waitFor(() => expect(getSkips()).toBe(1))
   })
 })
 
 describe('Send all, while you look at it', () => {
   it('does not tick a job that gets ready later', async () => {
-    const user = useFastClock()
+    useFastClock()
     const first = makeJob({ complete: true })
     const program = startFakeProgram([first])
     program.answer('/api/send-all', () => ({ sending: 1, failed: [] }))
@@ -154,9 +207,55 @@ describe('Send all, while you look at it', () => {
     program.overview.jobs = [first, makeJob({ id: 8, company: 'Late Co', complete: true })]
     await waitForNews()
     expect(await screen.findByRole('checkbox', { name: /Late Co/ })).not.toBeChecked()
-    await user.click(screen.getByRole('button', { name: 'Send 1 application' }))
+    await hold('Hold to send 1 application')
 
     expect(program.getPosts('/api/send-all')[0].body).toEqual({ ids: [7] })
+  })
+})
+
+describe('sounds', () => {
+  /** Counts the notes, because jsdom cannot play any. */
+  const countNotes = () => {
+    const start = vi.fn()
+    const node = { connect: (next: object) => next }
+
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        currentTime = 0
+        resume = () => Promise.resolve()
+        createOscillator = () => ({ ...node, frequency: {}, start, stop: () => undefined })
+        createGain = () => ({
+          ...node,
+          gain: { setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined },
+        })
+      },
+    )
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      onLine: true,
+      userActivation: { hasBeenActive: true },
+    })
+
+    return start
+  }
+
+  it('are off until you turn them on, and remember that', async () => {
+    startFakeProgram([makeJob()])
+    const start = countNotes()
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'All days' }))
+    expect(start).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Sounds' }))
+    expect(start).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'All days' }))
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('sound')).toBe('on')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sounds' }))
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('sound')).toBe('off')
   })
 })
 
@@ -190,7 +289,8 @@ describe('typing is never lost', () => {
     await userEvent.type(await screen.findByRole('textbox', { name: /Full name/ }), 'Alex')
     await userEvent.click(screen.getByRole('button', { name: 'Approve and submit' }))
     await userEvent.click(screen.getByRole('link', { name: 'Token use' }))
-    await userEvent.click(screen.getByRole('link', { name: /Frontend engineer/ }))
+    await userEvent.click(screen.getByRole('link', { name: 'Home' }))
+    await userEvent.click(await screen.findByRole('link', { name: /Frontend engineer/ }))
 
     expect(await screen.findByRole('textbox', { name: /Full name/ })).toHaveValue('Alex')
   })
@@ -272,7 +372,10 @@ describe('job links', () => {
     program.answer('/api/link', () => ({ added: 1, known: [], bad: ['nope'] }))
     open()
 
-    const box = await screen.findByRole('textbox', { name: /Job links/ })
+    await userEvent.click(await screen.findByRole('button', { name: 'Add job links' }))
+    const box = screen.getByRole('textbox', { name: 'Job links' })
+    expect(box).toHaveFocus()
+    expect(box).toHaveAccessibleDescription(/a comma, a space or a new line/)
     fireEvent.change(box, { target: { value: 'https://a.com/1,2 nope' } })
     fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
@@ -287,6 +390,60 @@ describe('job links', () => {
   })
 })
 
+describe('the Google Sheet', () => {
+  it('says to paste before the sheet opens, and only then copies', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/sheet', () => ({ again: false }))
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Google Sheet' }))
+    expect(await screen.findByText(/a new, empty sheet/)).toBeVisible()
+    expect(program.posts).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Copy my list and open the sheet' }))
+
+    expect(await screen.findByText(/click cell A1 and press/)).toBeVisible()
+    expect(program.getPosts('/api/sheet')).toHaveLength(1)
+  })
+})
+
+describe('shortcuts', () => {
+  it('open the links, but not while you type or with a window open', async () => {
+    startFakeProgram([makeJob({ questions: [makeQuestion()] })])
+    open('#7')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: /Full name/ }), 'l?')
+    expect(screen.queryByRole('dialog', { name: 'Add job links' })).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'l', metaKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Add job links' })).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'l' })
+    expect(screen.getByRole('dialog', { name: 'Add job links' })).toBeVisible()
+    fireEvent.keyDown(document.body, { key: '?' })
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
+  })
+
+  it('goes from any page to the search', async () => {
+    startFakeProgram([makeJob()])
+    open('#7')
+    await screen.findByRole('heading', { name: 'Frontend engineer' })
+
+    fireEvent.keyDown(document.body, { key: '/' })
+
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+  })
+})
+
+it('switches between light and dark, and follows the Mac again when you go back', async () => {
+  startFakeProgram()
+  open()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Switch to dark mode' }))
+  expect(document.documentElement.style.colorScheme).toBe('dark')
+  expect(localStorage.getItem('theme')).toBe('dark')
+  fireEvent.keyDown(document.body, { key: 't' })
+  expect(document.documentElement.style.colorScheme).toBe('')
+  expect(localStorage.getItem('theme')).toBe('')
+})
+
 describe('addresses', () => {
   it.each([
     ['#7', 'Frontend engineer'],
@@ -294,8 +451,8 @@ describe('addresses', () => {
     ['#all', 'Send all complete applications'],
     ['#settings', 'Settings'],
     ['#usage', 'Token use'],
-    ['', 'Find new jobs and apply'],
-    ['#999', 'Find new jobs and apply'],
+    ['', '1 application is ready to review'],
+    ['#999', '1 application is ready to review'],
   ])('opens "%s"', async (address, title) => {
     startFakeProgram([makeJob()])
     open(address)
@@ -456,7 +613,11 @@ describe('the program', () => {
 
     expect(await screen.findByRole('heading', { name: 'Working on it' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Find new jobs' })).toBeNull()
-    expect(within(screen.getByRole('banner')).getByText('40%')).toBeVisible()
+    expect(screen.getByRole('progressbar', { name: 'Scoring' })).toHaveAttribute(
+      'aria-valuenow',
+      '40',
+    )
+    expect(screen.getByText('40%')).toBeVisible()
   })
 
   it('sends the secret in a header and nowhere else', async () => {

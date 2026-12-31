@@ -1,5 +1,6 @@
 import type { Notice } from '@app-types/api'
 import { showToast, useToastStore } from '@stores/toastStore'
+import { playSound } from '@utils/sounds'
 import { useEffect, useRef } from 'react'
 
 /** Shows an alert that arrives while the page is open. The ones from before stay in the drawer. */
@@ -17,6 +18,7 @@ export const useNoticeToast = (notices: Notice[] | undefined, isDrawerOpen: bool
 
     if (isNew && first && !isDrawerOpen && !useToastStore.getState().text) {
       showToast(first.text, false)
+      playSound('alert')
     }
   }, [notices, isDrawerOpen])
 }

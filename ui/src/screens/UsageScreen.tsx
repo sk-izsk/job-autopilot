@@ -1,15 +1,17 @@
-import { Button } from '@components/common/Button'
+import { PillGroup } from '@components/common/PillGroup'
 import { NoUsage } from '@components/usage/NoUsage'
 import { UsageReport } from '@components/usage/UsageReport'
 import { usageQuery } from '@services/api'
-import { dim, row } from '@styles/layout.css'
+import { card, dim, row } from '@styles/layout.css'
+import { page } from '@components/usage/usage.css'
+import { cx } from '@utils/cn'
 import { useQuery } from '@tanstack/react-query'
 import React, { useState } from 'react'
 
 const SPANS = [
-  { days: 1, title: 'Today' },
-  { days: 7, title: '7 days' },
-  { days: 30, title: '30 days' },
+  { value: 1, title: 'Today' },
+  { value: 7, title: '7 days' },
+  { value: 30, title: '30 days' },
 ]
 
 const UsageScreen: React.FC = () => {
@@ -17,18 +19,10 @@ const UsageScreen: React.FC = () => {
   const { data, error } = useQuery(usageQuery(days))
 
   return (
-    <section>
+    <section className={cx(card, page)}>
       <h2>Token use</h2>
       <div className={row}>
-        {SPANS.map((span) => (
-          <Button
-            key={span.days}
-            aria-pressed={span.days === days}
-            onPress={() => setDays(span.days)}
-          >
-            {span.title}
-          </Button>
-        ))}
+        <PillGroup label="Time" options={SPANS} chosen={days} onChoose={setDays} />
       </div>
       {data ? (
         data.steps.length > 0 ? (

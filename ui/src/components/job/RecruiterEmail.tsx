@@ -2,11 +2,13 @@ import type { Job } from '@app-types/api'
 import { Button } from '@components/common/Button'
 import { CopyButton } from '@components/common/CopyButton'
 import { ExternalLink } from '@components/common/ExternalLink'
+import * as styles from '@components/job/job.css'
 import { useDraft } from '@hooks/useDraft'
 import { useJobAction } from '@hooks/useJobAction'
 import { dim, field, row } from '@styles/layout.css'
 import { getTextDraft } from '@utils/drafts'
 import { getJobActions } from '@utils/jobs'
+import { Mail, UserSearch } from 'lucide-react'
 import React from 'react'
 
 const STATUS_TEXTS: Record<string, string> = {
@@ -33,22 +35,25 @@ const EmailForm: React.FC<{ job: Job }> = ({ job }) => {
           {contact.linkedin ? <ExternalLink href={contact.linkedin}>LinkedIn</ExternalLink> : null}
         </p>
       ) : null}
-      <input
-        className={field}
-        aria-label="Subject"
-        value={subject}
-        onChange={(event) => setSubject(event.target.value)}
-      />
-      <textarea
-        className={field}
-        rows={10}
-        aria-label="Message"
-        value={body}
-        onChange={(event) => setBody(event.target.value)}
-      />
+      <div className={styles.lineUp}>
+        <input
+          className={field}
+          aria-label="Subject"
+          value={subject}
+          onChange={(event) => setSubject(event.target.value)}
+        />
+        <textarea
+          className={field}
+          rows={10}
+          aria-label="Message"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+        />
+      </div>
       <div className={row}>
         {getJobActions(job).sendEmail ? (
           <Button tone="go" onPress={() => act('email', { subject, body })}>
+            <Mail />
             Send email with resume
           </Button>
         ) : (
@@ -75,6 +80,8 @@ export const RecruiterEmail: React.FC<{ job: Job }> = ({ job }) => {
           ) : (
             <div className={row}>
               <Button onPress={() => act('recruiter')}>
+                <UserSearch />
+
                 {job.contact ? 'Look again' : 'Find a recruiter and write the email'}
               </Button>
               <span className={dim}>Nothing is sent until you press Send</span>

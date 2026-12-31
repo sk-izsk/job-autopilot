@@ -1,32 +1,28 @@
-import { NARROW_QUERY } from '@styles/media'
 import { vars } from '@styles/theme.css'
-import { globalStyle, style } from '@vanilla-extract/css'
+import { keyframes, style } from '@vanilla-extract/css'
 
-const { color } = vars
+const pop = keyframes({ from: { opacity: 0, translate: '0 16px', scale: 0.95 } })
 
 export const page = style({
-  display: 'grid',
-  height: '100vh',
-  gridTemplate: 'auto minmax(0, 1fr) / 340px minmax(0, 1fr)',
-  '@media': { [NARROW_QUERY]: { gridTemplate: 'auto 38vh minmax(0, 1fr) / minmax(0, 1fr)' } },
+  maxWidth: 1760,
+  margin: '0 auto',
+  padding: '0 24px 80px',
+  '@media': { '(max-width: 480px)': { paddingInline: 16 } },
 })
-export const alone = style({
-  gridTemplate: 'auto minmax(0, 1fr) / minmax(0, 1fr)',
-  '@media': { [NARROW_QUERY]: { gridTemplate: 'auto minmax(0, 1fr) / minmax(0, 1fr)' } },
-})
-export const main = style({ overflow: 'auto', padding: '24px 28px 80px' })
-globalStyle(`${main} > *`, { maxWidth: 780 })
+export const main = style({ marginTop: 32, outline: 'none' })
 
 export const toast = style({
   position: 'fixed',
   zIndex: 3,
-  right: 20,
-  bottom: 20,
-  maxWidth: 'min(420px, calc(100vw - 40px))',
-  padding: '10px 16px',
-  borderRadius: 8,
-  background: color.text,
-  color: color.ground,
+  right: 24,
+  bottom: 24,
+  maxWidth: 'min(420px, calc(100vw - 48px))',
+  padding: '12px 16px',
+  borderRadius: vars.radius.field,
+  background: vars.color.text,
+  color: vars.color.ground,
+  boxShadow: vars.shadow.high,
   overflowWrap: 'anywhere',
+  animation: `${pop} 0.3s ${vars.ease.spring}`,
   ':empty': { display: 'none' },
 })

@@ -1,4 +1,5 @@
 import { Button } from '@components/common/Button'
+import { HoldButton } from '@components/common/HoldButton'
 import { button } from '@components/common/button.css'
 import * as styles from '@components/notices/notices.css'
 import { useRefresh } from '@hooks/useJobAction'
@@ -9,6 +10,7 @@ import { api } from '@services/api'
 import { dim } from '@styles/layout.css'
 import { cx } from '@utils/cn'
 import { formatNoticeTime } from '@utils/dates'
+import { Trash2, X } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -47,16 +49,18 @@ export const NoticesDrawer: React.FC = () => {
       <div className={styles.head}>
         <h2>Notifications</h2>
         {notices.length > 0 ? (
-          <Button
-            onPress={async () => {
+          <HoldButton
+            onConfirm={async () => {
               await api.clearNotices()
               await refresh()
             }}
           >
-            Clear all
-          </Button>
+            <Trash2 />
+            Hold to clear all
+          </HoldButton>
         ) : null}
         <button type="button" className={button} popoverTarget={NOTICES_ID}>
+          <X />
           Close
         </button>
       </div>
