@@ -1,8 +1,10 @@
 import App from '@/App'
+import type { ScoredJob } from '@app-types/api'
 import { useDraftStore } from '@stores/draftStore'
 import { makeJob, makeQuestion, SETTINGS, startFakeProgram } from '@tests/fakeProgram'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { getToday } from '@utils/dates'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const open = (address = '') => {
@@ -93,7 +95,7 @@ describe('nothing is sent by accident', () => {
   it('has a Stop sending button on every screen while sending is automatic', async () => {
     const program = startFakeProgram([makeJob()], { auto: true })
 
-    for (const address of ['', '#7', '#all', '#settings', '#usage']) {
+    for (const address of ['', '#7', '#all', '#scored', '#settings', '#usage']) {
       const page = open(address)
 
       expect(await screen.findByRole('button', { name: 'Stop sending' })).toBeVisible()
@@ -417,6 +419,113 @@ describe('running only your links', () => {
   })
 })
 
+describe('scored jobs', () => {
+  const scored = (part: Partial<ScoredJob>): ScoredJob => ({
+    id: 1,
+    day: getToday(),
+    url: 'https://jobs.example.com/1',
+    title: 'React engineer',
+    company: 'Near Miss',
+    score: 64,
+    reason: 'Asks for Rust',
+    quick: false,
+    lowest: 65,
+    ...part,
+  })
+
+  it('shows why a job was left out, and writes only the ones you tick', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/scored', () => ({
+      jobs: [
+        scored({}),
+        scored({ id: 2, company: 'Quick Co', quick: true }),
+        scored({ id: 3, company: 'Old Co', day: '2020-01-01' }),
+      ],
+    }))
+    program.answer('/api/scored/1', () => ({ description: 'The whole posting' }))
+    program.answer('/api/write', () => ({ writing: 1, failed: [] }))
+    open('#scored')
+
+    expect(await screen.findByText(/Below your lowest score \(65\)/)).toBeVisible()
+    expect(screen.getByText(/Only a quick look/)).toBeVisible()
+    expect(screen.queryByText(/Old Co/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Write/ })).toBeNull()
+
+    await userEvent.click(screen.getByText(/Near Miss/))
+    expect(await screen.findByText('The whole posting')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'React engineer at Near Miss' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Write 1 application' }))
+    expect(program.getPosts('/api/write')).toEqual([{ path: '/api/write', body: { ids: [1] } }])
+    expect(await screen.findByRole('button', { name: 'Find new jobs' })).toBeVisible()
+  })
+})
+
+describe('dragging on the board', () => {
+  const dataTransfer = { setData: () => undefined, setDragImage: () => undefined }
+  const drag = (from: Element, to: Element) => {
+    fireEvent.dragStart(from, { dataTransfer })
+    fireEvent.dragOver(to, { dataTransfer })
+    fireEvent.drop(to, { dataTransfer })
+  }
+  const getColumns = () =>
+    screen
+      .getAllByRole('region')
+      .map((region) => region.getAttribute('aria-label'))
+      .filter((name) => ['Needs you', 'Ready', 'On its way', 'Applied'].includes(name ?? ''))
+
+  it('opens a dropped job at the first required answer that is missing, and changes nothing', async () => {
+    const program = startFakeProgram([
+      makeJob({
+        questions: [
+          makeQuestion({ value: 'Alex' }),
+          makeQuestion({ key: 'nick', label: 'Nickname', required: false }),
+          makeQuestion({ key: 'source', label: 'How did you hear about us?' }),
+        ],
+      }),
+    ])
+    open()
+
+    const card = await screen.findByRole('link', { name: /Frontend engineer/ })
+    drag(card, screen.getByRole('region', { name: 'Ready' }))
+    expect(screen.queryByText('Answers for the form')).toBeNull()
+    drag(card, screen.getByRole('region', { name: 'Applied' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /How did you hear/ })).toHaveFocus(),
+    )
+    expect(program.posts).toHaveLength(0)
+  })
+
+  it('goes to the missing answer when the program refuses to send', async () => {
+    const program = startFakeProgram([makeJob({ questions: [makeQuestion({ label: 'Salary' })] })])
+    program.answer('/api/jobs/7/approve', () => {
+      throw new Error('Still needs an answer: Salary')
+    })
+    open('#7')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and submit' }))
+    expect(await screen.findByText('Still needs an answer: Salary')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: /Salary/ })).toHaveFocus()
+  })
+
+  it('moves a column with the mouse or the arrow keys, and remembers it', async () => {
+    startFakeProgram([makeJob()])
+    open()
+
+    const heading = await screen.findByRole('heading', { name: /^Applied/ })
+    drag(heading, screen.getByRole('region', { name: 'Needs you' }))
+    expect(getColumns()).toEqual(['Applied', 'Needs you', 'Ready', 'On its way'])
+
+    const grip = screen.getByRole('button', { name: /^Move Applied/ })
+    grip.focus()
+    await userEvent.keyboard('{ArrowLeft}{ArrowRight}')
+    expect(getColumns()).toEqual(['Needs you', 'Applied', 'Ready', 'On its way'])
+    expect(grip).toHaveFocus()
+    expect(JSON.parse(localStorage.getItem('columns') ?? '')).toEqual(getColumns())
+  })
+})
+
 describe('the Google Sheet', () => {
   it('says to paste before the sheet opens, and only then copies', async () => {
     const program = startFakeProgram()
@@ -629,6 +738,31 @@ describe('the program', () => {
 
     expect(await screen.findByText(/^1 ready/)).toBeVisible()
     expect(program.posts).toHaveLength(0)
+  })
+
+  it('cancels a run only when you hold the button', async () => {
+    useFastClock()
+    const program = startFakeProgram([], { running: true })
+    program.answer('/api/cancel', () => {
+      program.overview.cancelling = true
+    })
+    open()
+
+    const button = await screen.findByRole('button', { name: 'Hold to cancel' })
+    fireEvent.pointerDown(button, { button: 0 })
+    fireEvent.pointerUp(button)
+    expect(program.getPosts('/api/cancel')).toHaveLength(0)
+    await hold('Hold to cancel')
+    expect(program.getPosts('/api/cancel')).toHaveLength(1)
+    await waitForNews()
+    expect(screen.queryByRole('button', { name: 'Hold to cancel' })).toBeNull()
+  })
+
+  it('offers to cancel writing outside a run', async () => {
+    startFakeProgram([makeJob({ status: 'preparing' })])
+    open()
+
+    expect(await screen.findByRole('button', { name: 'Hold to cancel' })).toBeVisible()
   })
 
   it('does not offer a second run while one is going', async () => {

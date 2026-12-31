@@ -23,7 +23,8 @@ for (const name of ['open', 'pbcopy']) {
 }
 process.env.PATH = `${join(data, 'bin')}:${process.env.PATH}`
 
-const { addJob, config, db, engines, getJob, notice, update } = await import('../../lib.mjs')
+const { addJob, config, db, engines, getJob, notice, runCancelled, update } =
+  await import('../../lib.mjs')
 const { chromium } = await import('playwright')
 const { jobFiles } = await import('../../prepare.mjs')
 const { serve } = await import('../../server.mjs')
@@ -174,6 +175,10 @@ const run = async () => {
   writeFileSync(running, '')
 
   for (let tick = 0; tick <= 30; tick++) {
+    if (runCancelled()) {
+      return rmSync(running)
+    }
+
     const step = Math.min(3, Math.floor(tick / 6))
     const done = step === 3 ? Math.floor((tick - 18) / 3) : 0
     const text = STEPS[step]

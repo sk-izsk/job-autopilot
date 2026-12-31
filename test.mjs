@@ -1,6 +1,6 @@
 // npm test: runs against a fake application site and a fake AI. Never contacts an employer.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ const { answersFor, leaked, recallAnswers, rememberAnswers, SHEET, siteOf, takeS
 const { serve, PORT } = await import('./server.mjs');
 const { parsePipeline } = await import('./sources/career-ops.mjs');
 
-const received = [];
+const received = []; let focused = 0;
 const page = body => `<!doctype html><title>Job</title>${body}`;
 const FORM = (extra = '') => page(`<h1>Engineer</h1><form method="post" action="/submit" enctype="multipart/form-data">
 <label for="n">Full name *</label><input id="n" name="name" required>
@@ -60,7 +60,8 @@ const site = createServer((req, res) => {
   if (req.url === '/used') return res.end(FORM().replace('action="/submit"', 'action="/refuse"'));
   if (req.url === '/refuse') { req.resume(); return res.end(page('<p>This email address has already been used to apply.</p>')); }
   if (req.url === '/board') return res.end(page('<a href="/job">Apply now</a>'));
-  if (req.url === '/extra') return res.end(FORM('<label for="s">Salary *</label><input id="s" name="salary" required>'));
+  if (req.url === '/extra') return res.end(FORM('<label for="s">Salary *</label><input id="s" name="salary" required onfocus="fetch(`/focused`)">'));
+  if (req.url === '/focused') { focused++; return res.end(); }
   if (req.url === '/tab') return res.end(page('<a href="#x">Apply for this job</a><button onclick="window.open(\'/job\')">Apply Now</button>'));
   if (req.url === '/none') return res.end(page('<p>Email us</p>'));
   res.end(FORM());
@@ -373,6 +374,9 @@ test('never presses the Submit of another form, and asks when it cannot tell', a
   for (const p of ['/feedback-only', '/loose']) { const states = []; const x = await apply({ url: `${base}${p}`, answers, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) }); assert.equal(x.status, 'unconfirmed', p); assert.match(states.join(), /which button/, p); }
   assert.equal(received.length, n + 1);
 });
+test('the window opens at the question that is still open', async () => {
+  const was = focused; await apply({ url: `${base}/extra`, answers, files: { resume }, submit: true, waitForPerson: 1500 }); assert.equal(focused, was + 1);
+});
 test('a City box never gets the country', async () => {
   const states = [], n = received.length;
   const r = await apply({ url: `${base}/city-country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) });
@@ -408,6 +412,17 @@ test('a run scores only what its search found, the best get the full read, and w
   // Writing: only my link is tried (the fake AI fails it), other jobs above the lowest score stay waiting.
   update(own.id, { score: 90, form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [] }), prep: JSON.stringify({ note: 'n' }) }); await prepareAll();
   assert.equal(getJob(own.id).status, 'failed'); assert.deepEqual(ok(), [99, 95, 83, 71]);
+  // Scored jobs: one with a low score can still be written, and one that only had the quick look keeps its mark.
+  const { writeChosen } = await import('./server.mjs'); config.maxFullScore = 1; config.run = 'older'; db.exec("DELETE FROM jobs WHERE title='Dev 88'"); add(30, '2099-01-01 00:00:00'); add(31, '2099-01-01 00:00:00'); await rank();
+  const of = t => db.prepare('SELECT * FROM jobs WHERE title=?').get(`Dev ${t}`), statuses = [31, 30].map(t => of(t).status); assert.equal(of(30).score, 30); assert.deepEqual(statuses, ['ranked', 'new']); assert.ok(of(30).scored_at);
+  const low = of(31); update(low.id, { form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [] }), prep: JSON.stringify({ note: 'n' }) });
+  assert.equal(writeChosen([low.id, low.id, 'x', own.id]).writing, 1); assert.equal(of(31).status, 'preparing');
+  for (let i = 0; i < 100 && of(31).status === 'preparing'; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(of(31).status, 'failed', 'it was really tried'); assert.equal(of(30).status, 'new', 'the others are left alone');
+  engines.claude = engines.codex = async () => { throw new LimitError('used up'); };
+  update(low.id, { status: 'ranked' }); writeChosen([low.id]);
+  for (let i = 0; i < 100 && of(31).status === 'preparing'; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(of(31).status, 'ranked', 'back in the list at a usage limit'); useChoices({}); // forgets the used-up AI
   // A source searched a moment ago is skipped, after six hours it is not.
   config.sources = ['linkedin', 'inbox']; const key = `linkedin ${config.profiles.join('+')}`, now = Date.now();
   writeFileSync(join(process.env.AUTOPILOT_DATA, 'searched.json'), JSON.stringify({ [key]: now - 36e5 }));
@@ -570,6 +585,24 @@ test('the text under a question is read with it, and only its own', async () => 
   assert.equal(of('textarea:story').help, 'Something you built\nSurprise us.');
   assert.equal(of('textarea:why').help, 'Two sentences at most'); assert.equal(of('text:name').help, '');
 });
+test('cancelling a run closes its programs and puts half-written jobs back', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cancel-')), bin = join(dir, 'bin'); mkdirSync(bin);
+  // Stands in for the AI: says its number and then never answers.
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho $$ >> "${dir}/pids"\nexec sleep 60\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, AUTOPILOT_DATA: dir, AUTOPILOT_ENGINE: '', AUTOPILOT_STEP: '1' };
+  const lib = join(import.meta.dirname, 'lib.mjs'), sql = code => execFileSync(process.execPath, ['--input-type=module', '-e', `const l = await import(process.argv[1]); ${code}`, lib], { env }).toString().trim();
+  writeFileSync(join(dir, 'choices.json'), JSON.stringify({ simple: { engine: 'claude', model: '', effort: '' }, advanced: false, run: 'links' }));
+  sql(`l.addJob({ url: 'http://127.0.0.1:1/x', title: 'Dev', company: 'Cancel Co', source: 'inbox', sourceId: 'link', score: 95, verdict: 'Apply', description: 'x'.repeat(900) }); l.update(1, { form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [{ key: 'a', label: 'A', type: 'text', options: [], help: '' }] }), prep: JSON.stringify({ note: 'n' }) })`);
+  writeFileSync(join(dir, 'running'), '');
+  const step = () => { const p = spawn(process.execPath, [join(import.meta.dirname, 'autopilot.mjs'), 'prepare'], { env, stdio: 'ignore' }); return new Promise(r => p.on('exit', r)); };
+  const over = step(), alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 100 && !existsSync(join(dir, 'pids')); i++) await new Promise(r => setTimeout(r, 100));
+  const pid = Number(readFileSync(join(dir, 'pids'), 'utf8')); assert.ok(alive(pid)); assert.equal(sql('console.log(l.getJob(1).status)'), 'preparing');
+  writeFileSync(join(dir, 'cancel'), ''); assert.equal(await over, 0);
+  assert.equal(sql('console.log(l.getJob(1).status)'), 'ranked'); await new Promise(r => setTimeout(r, 300)); assert.ok(!alive(pid), 'the AI was closed');
+  await step(); assert.equal(readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').length, 1, 'the next step does nothing');
+  await new Promise(r => setTimeout(r, 20)); writeFileSync(join(dir, 'running'), ''); assert.equal(sql('console.log(l.runCancelled())'), 'false', 'a new run is not cancelled');
+});
 test('LaTeX cannot read other files', async () => {
   await assert.rejects(pdf('\\documentclass{article}\\begin{document}\\input{/etc/passwd}\\end{document}', process.env.AUTOPILOT_DATA, 'x', ''), /tried to use/);
 });
@@ -596,6 +629,12 @@ test('whole path: gap question, documents, review page, approve', async () => {
   assert.equal((await post(`/api/jobs/${id}/approve`, { answers })).status, 400, 'not ready yet');
   update(id, { status: 'needs_you' }); // the page sends old skill questions back to be written; here we answer one instead
   await post(`/api/jobs/${id}/answer`, { text: 'Two years at Acme' }); await until('ready');
+  // Cancelling while it is written again: back to ready, with everything it had.
+  const had = getJob(id), answering = engines.claude; let asked = 0; engines.codex = engines.claude = () => { asked++; return new Promise(() => {}); };
+  await post(`/api/jobs/${id}/retry`, {}); assert.equal(getJob(id).status, 'preparing');
+  for (let i = 0; i < 200 && !asked; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal((await post('/api/cancel', {})).status, 200); await until('ready'); assert.equal(getJob(id).form, had.form); assert.equal(getJob(id).prep, had.prep);
+  assert.equal(asked, 1, 'no backup is asked'); assert.equal((await post('/api/cancel', {})).status, 400, 'nothing left to cancel'); engines.codex = engines.claude = answering;
   assert.ok(prompts[1].includes('Two years at Acme')); assert.ok(prompts[1].includes('Two sentences at most'), 'the AI sees the text under a question');
   assert.ok(existsSync(join(process.env.AUTOPILOT_DATA, 'applications', `Fake_Co_${id}`, 'Zeeshan_Resume_Fake_Co.pdf')));
   assert.equal(JSON.parse(getJob(id).prep).email_to, null, 'an address that is not in the posting is dropped');

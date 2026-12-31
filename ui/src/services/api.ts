@@ -6,6 +6,7 @@ import type {
   LinkResult,
   Overview,
   Run,
+  ScoredJob,
   Settings,
   SettingsChange,
   Usage,
@@ -46,6 +47,9 @@ export const api = {
   addLinks: (urls: string) => request<LinkResult>('/api/link', { urls }),
   sendAll: (ids: number[]) =>
     request<{ sending: number; failed: string[] }>('/api/send-all', { ids }),
+  writeJobs: (ids: number[]) =>
+    request<{ writing: number; failed: string[] }>('/api/write', { ids }),
+  cancel: () => request('/api/cancel', {}),
   stopSending: () => request('/api/auto-off', {}),
   readNotices: () => request('/api/notices', {}),
   clearNotices: () => request('/api/notices', { clear: true }),
@@ -67,6 +71,17 @@ export const settingsQuery = queryOptions({
   queryKey: ['settings'],
   queryFn: () => request<Settings>('/api/settings'),
 })
+
+export const scoredQuery = queryOptions({
+  queryKey: ['scored'],
+  queryFn: () => request<{ jobs: ScoredJob[] }>('/api/scored'),
+})
+
+export const postingQuery = (id: number) =>
+  queryOptions({
+    queryKey: ['posting', id],
+    queryFn: () => request<{ description: string }>(`/api/scored/${id}`),
+  })
 
 export const modelsQuery = queryOptions({
   queryKey: ['models'],

@@ -70,7 +70,7 @@ export const work = style({ flexBasis: '100%', display: 'grid', gap: 4 })
 export const workText = style({
   display: 'flex',
   flexWrap: 'wrap',
-  alignItems: 'baseline',
+  alignItems: 'center',
   justifyContent: 'space-between',
   gap: '4px 16px',
 })

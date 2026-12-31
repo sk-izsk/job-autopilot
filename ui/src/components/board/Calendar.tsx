@@ -1,7 +1,6 @@
 import * as styles from '@components/board/calendar.css'
 import { button, tones } from '@components/common/button.css'
 import { iconOnly } from '@components/topBar/topBar.css'
-import { useOverview } from '@hooks/useOverview'
 import { cx } from '@utils/cn'
 import { addDays, addMonths, formatLongDay, formatMonth, getMonthDays } from '@utils/dates'
 import { plural } from '@utils/text'
@@ -19,14 +18,14 @@ const MOVES: Record<string, (day: string) => string> = {
 }
 
 interface CalendarProps {
+  jobs: { day?: string | null }[]
   chosen: string
   today: string
   onChoose: (day: string) => void
 }
 
 /** Tab reaches one day, and the arrow and Page keys move from there. */
-export const Calendar: React.FC<CalendarProps> = ({ chosen, today, onChoose }) => {
-  const { jobs } = useOverview()
+export const Calendar: React.FC<CalendarProps> = ({ jobs, chosen, today, onChoose }) => {
   const gridRef = useRef<HTMLDivElement>(null)
   // The month buttons change the day too, but must keep the focus themselves.
   const isMovingFocus = useRef(true)

@@ -152,11 +152,20 @@ export const getMessage = (job: Job) =>
       )
     : (job.message ?? '')
 
+export const sortStages = (columns: string[]) =>
+  STAGES.toSorted((a, b) => columns.indexOf(a.title) - columns.indexOf(b.title))
+
 /** The jobs in the order of the board, to go from one to the next. */
-export const getBoardOrder = (jobs: Job[], words: string[], day: Day, today: string) => {
+export const getBoardOrder = (
+  jobs: Job[],
+  words: string[],
+  day: Day,
+  today: string,
+  stages = STAGES,
+) => {
   const groups = groupJobs(jobs, words, day, today)
 
-  return STAGES.flatMap((stage) =>
+  return stages.flatMap((stage) =>
     stage.groups.flatMap((title) => groups.find((group) => group.title === title)?.jobs ?? []),
   )
 }

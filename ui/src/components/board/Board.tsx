@@ -1,19 +1,22 @@
+import { BoardColumn, type Dragged } from '@components/board/BoardColumn'
 import { JobCard } from '@components/board/JobCard'
 import * as styles from '@components/board/board.css'
 import { DayPicker } from '@components/board/DayPicker'
 import { SearchBox } from '@components/board/SearchBox'
 import { button } from '@components/common/button.css'
+import { useBoardMotion } from '@hooks/useBoardMotion'
 import { useToday } from '@hooks/useClock'
 import { useCompleteJobs, useOverview } from '@hooks/useOverview'
-import { PATHS } from '@routes/paths'
+import { getJobPath, PATHS } from '@routes/paths'
 import { useListStore } from '@stores/listStore'
+import { showToast } from '@stores/toastStore'
 import { cx } from '@utils/cn'
 import { formatDay } from '@utils/dates'
-import { getOpenDays, groupJobs, STAGES } from '@utils/jobs'
+import { getOpenDays, groupJobs, sortStages } from '@utils/jobs'
 import { plural, toWords } from '@utils/text'
 import { CircleCheck, FileCheck, Hand, type LucideIcon, Send } from 'lucide-react'
-import React from 'react'
-import { Link } from 'react-router'
+import React, { useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
 
 const ICONS: Record<string, LucideIcon> = {
   'Needs you': Hand,
@@ -25,18 +28,29 @@ const ICONS: Record<string, LucideIcon> = {
 /** Every job, from left to right on its way to being applied to. */
 export const Board: React.FC = () => {
   const { jobs } = useOverview()
-  const { day, search, folded, setDay, toggleGroup } = useListStore()
+  const { day, search, folded, columns, setDay, toggleGroup } = useListStore()
   const today = useToday()
+  const navigate = useNavigate()
+  const [dragged, setDragged] = useState<Dragged>(null)
   const complete = useCompleteJobs()
+  const boardRef = useRef<HTMLDivElement>(null)
   const words = toWords(search)
   const groups = groupJobs(jobs, words, day, today)
   const openDays = words.length > 0 ? [] : getOpenDays(jobs, day, today)
+
+  // A job cannot be put in a column by hand: it gets there once its own step is done.
+  const openDropped = (jobId: number) => {
+    showToast('A job moves by itself once the step on its page is done.', false)
+    void navigate(getJobPath(jobId))
+  }
+
+  useBoardMotion(boardRef)
 
   return (
     <section aria-label="Jobs">
       <div className={styles.tools}>
         <SearchBox />
-        <DayPicker />
+        <DayPicker jobs={jobs} />
         {complete.length > 0 ? (
           <Link className={cx(button, styles.sendAll)} to={PATHS.all}>
             <Send />
@@ -45,18 +59,21 @@ export const Board: React.FC = () => {
         ) : null}
       </div>
       {groups.length > 0 ? (
-        <div className={styles.board}>
-          {STAGES.map(({ title: stage, groups: titles, empty }) => {
+        <div ref={boardRef} className={styles.board}>
+          {sortStages(columns).map(({ title: stage, groups: titles, empty }) => {
             const here = groups.filter(({ title }) => titles.includes(title))
-            const Icon = ICONS[stage]
             const count = here.reduce((sum, group) => sum + group.jobs.length, 0)
 
             return (
-              <section key={stage} className={styles.column} aria-label={stage}>
-                <h3>
-                  <Icon />
-                  {stage} <span>{count}</span>
-                </h3>
+              <BoardColumn
+                key={stage}
+                stage={stage}
+                Icon={ICONS[stage]}
+                count={count}
+                dragged={dragged}
+                onDrag={setDragged}
+                onDropJob={openDropped}
+              >
                 {here.map(({ title, jobs: found }) => (
                   <details key={title} open={words.length > 0 || !folded.includes(title)}>
                     <summary
@@ -69,12 +86,18 @@ export const Board: React.FC = () => {
                       {title} ({found.length})
                     </summary>
                     {found.map((job) => (
-                      <JobCard key={job.id} job={job} />
+                      <JobCard
+                        key={job.id}
+                        job={job}
+                        onDrag={(isDragged) =>
+                          setDragged(isDragged ? { stage, jobId: job.id } : null)
+                        }
+                      />
                     ))}
                   </details>
                 ))}
                 {count === 0 ? <p className={styles.empty}>{empty}</p> : null}
-              </section>
+              </BoardColumn>
             )
           })}
         </div>

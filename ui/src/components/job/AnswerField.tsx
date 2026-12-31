@@ -35,6 +35,8 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
       {getHint(question)}
     </span>
   )
+  // Where the page goes when it opens, see attention.ts.
+  const attention = { 'data-attention': state === 'required' || undefined }
   const props = {
     id,
     className: field,
@@ -47,7 +49,7 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
 
   if (type === 'checkbox') {
     return (
-      <div className={styles.questions[state]}>
+      <div className={styles.questions[state]} {...attention}>
         <label className={check}>
           <input
             type="checkbox"
@@ -66,7 +68,7 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
     const picked = getPicked(options, value)
 
     return (
-      <fieldset className={styles.questions[state]}>
+      <fieldset className={styles.questions[state]} {...attention}>
         <legend>
           {label} {hint}
         </legend>
@@ -91,7 +93,7 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
   }
 
   return (
-    <div className={styles.questions[state]}>
+    <div className={styles.questions[state]} {...attention}>
       <label className={styles.label} htmlFor={id}>
         {label} {hint}
       </label>

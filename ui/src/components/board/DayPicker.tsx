@@ -14,7 +14,11 @@ const DAYS = [
   { value: 'all', title: 'All days' },
 ]
 
-export const DayPicker: React.FC = () => {
+interface DayPickerProps {
+  jobs: { day?: string | null }[]
+}
+
+export const DayPicker: React.FC<DayPickerProps> = ({ jobs }) => {
   const day = useListStore((state) => state.day)
   const setDay = useListStore((state) => state.setDay)
   const today = useToday()
@@ -45,6 +49,7 @@ export const DayPicker: React.FC = () => {
       >
         {isOpen ? (
           <Calendar
+            jobs={jobs}
             chosen={shown || today}
             today={today}
             onChoose={(chosen) => {

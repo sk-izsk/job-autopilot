@@ -274,6 +274,15 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   return missing;
 }
 
+/** Goes to the first question that is still open, so you see it at once in the window. */
+async function showMissing(frame, missing) {
+  const fields = await within(frame.evaluate(scan), []), f = fields.find(f => missing.includes(f.label));
+  if (f) await within(frame.locator(`[data-ap="${f.n}"]`).evaluate(e => {
+    e.scrollIntoView({ block: 'center' }); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '3px';
+    (e.matches('input, select, textarea') ? e : e.querySelector('input, select, textarea, button'))?.focus({ preventScroll: true });
+  }), null);
+}
+
 const CAPTCHA = 'iframe[src*="hcaptcha.com"]:visible, iframe[src*="recaptcha/api2/bframe"]:visible, iframe[src*="recaptcha/api2/anchor"]:not([src*="size=invisible"]):visible, iframe[src*="challenges.cloudflare.com"]:visible';
 const DONE = /thank(s| you) for (applying|your (application|submission))|application (has been |was |is )?(successfully )?(submitted|received)|we('ve| have) received your application/i;
 
@@ -335,6 +344,7 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
       else { onState?.('submitting', 'Pressing submit'); pressed = maySend = true; await hits[0].click(); }
     }
     if (why) maySend = true;
+    await showMissing(form.frame, missing);
     if (why) onState?.('your_turn', `${why}. Finish it in the open browser window, then press submit there.`);
     const until = Date.now() + (why ? waitForPerson : 25_000);
     let end = until, asked = !!why;
@@ -372,6 +382,7 @@ async function walk({ page, form, missing, why, byHand, files, answerPage, onSta
   const yours = say => { waiting = 0; onState?.('your_turn', say); };
   // Page 1 was approved, a later page has only what is saved or known. Either way an open question stops it.
   const goOn = async (left, note) => {
+    await showMissing(frame, left);
     if (left.length || note) return yours(`Page ${n}: ${left.length ? `answer ${left.map(l => `"${l.slice(0, 90)}"`).join('; ')}` : note}, then press Next in the browser window. I fill in the pages after it.`);
     const next = await buttonsLike(frame, NEXT);
     if (next.length !== 1) return yours(`Page ${n} is filled in. Check it and continue in the browser window.`);

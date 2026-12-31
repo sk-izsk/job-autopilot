@@ -43,6 +43,7 @@ globalStyle(`${search} input`, {
 globalStyle(`${search} input::placeholder`, { color: color.dim, opacity: 1 })
 
 export const board = style({
+  position: 'relative',
   display: 'grid',
   gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
   alignItems: 'start',
@@ -53,7 +54,9 @@ export const board = style({
   },
 })
 export const column = style({
+  position: 'relative',
   padding: 8,
+  transition: `scale 0.3s ${ease.spring}, box-shadow 0.2s`,
   borderRadius: radius.card,
   background: color.soft,
   boxShadow: `inset 0 0 0 1px ${color.line}`,
@@ -64,8 +67,27 @@ globalStyle(`${column} > h3`, {
   gap: 8,
   margin: 0,
   padding: 8,
+  cursor: 'grab',
 })
-globalStyle(`${column} > h3 > span`, { marginLeft: 'auto' })
+globalStyle(`${column} > h3 > span`, { display: 'inline-block', marginLeft: 'auto' })
+// It swells a little towards what you hold over it.
+export const dropHere = style({
+  scale: 1.02,
+  boxShadow: `inset 0 0 0 2px ${color.accent}, ${vars.shadow.high}`,
+})
+export const grip = style({
+  display: 'grid',
+  flex: 'none',
+  placeItems: 'center',
+  width: 24,
+  height: 32,
+  padding: 0,
+  border: 0,
+  borderRadius: 8,
+  background: 'none',
+  color: color.dim,
+  cursor: 'inherit',
+})
 export const empty = style({ margin: 0, padding: 8, color: color.dim, fontSize: text.small })
 export const groupTitle = style({
   minHeight: 32,
@@ -78,6 +100,7 @@ export const groupTitle = style({
   ':hover': { background: color.card },
 })
 export const job = style({
+  position: 'relative',
   display: 'block',
   marginBottom: 8,
   padding: '12px 16px',
@@ -87,6 +110,16 @@ export const job = style({
   textDecoration: 'none',
   overflowWrap: 'anywhere',
   transition: `translate 0.2s ${ease.out}, box-shadow 0.2s, transform 0.3s ${ease.spring}`,
+  // The light that runs over a job that just arrived, see useBoardMotion.ts.
+  '::after': {
+    content: '',
+    position: 'absolute',
+    inset: 0,
+    borderRadius: 'inherit',
+    background: `linear-gradient(105deg, transparent 40%, light-dark(#f2a22b88, #ffd89a55) 50%, transparent 60%) 150% 0 / 250% 100% no-repeat`,
+    opacity: 0,
+    pointerEvents: 'none',
+  },
   ':hover': { translate: '0 -2px', boxShadow: `0 0 0 1px ${color.accent}, ${vars.shadow.low}` },
 })
 // A very long title does not push the other jobs away. The job page has all of it.

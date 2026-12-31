@@ -14,15 +14,19 @@ import { SkillQuestions } from '@components/job/SkillQuestions'
 import { SubmitForm } from '@components/job/SubmitForm'
 import { useJobAction } from '@hooks/useJobAction'
 import { box, card, dim, row } from '@styles/layout.css'
+import { focusAttention } from '@utils/attention'
 import { cx } from '@utils/cn'
 import { getJobActions, getMessage } from '@utils/jobs'
 import { Check, FolderOpen, RotateCcw, SkipForward } from 'lucide-react'
-import React from 'react'
+import React, { useEffect } from 'react'
 
 export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
   const act = useJobAction(job.id)
   const can = getJobActions(job)
   const message = getMessage(job)
+
+  // Only when it opens, so nothing moves while you work on it.
+  useEffect(focusAttention, [])
 
   return (
     <>

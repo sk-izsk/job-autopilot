@@ -1,5 +1,6 @@
 import { Cup } from '@components/common/Cup'
 import * as styles from '@components/home/home.css'
+import { CancelButton } from '@components/topBar/CancelButton'
 import { RunTimes } from '@components/topBar/RunProgress'
 import { useToday } from '@hooks/useClock'
 import { useOverview } from '@hooks/useOverview'
@@ -64,6 +65,7 @@ export const Hero: React.FC<PropsWithChildren> = ({ children }) => {
             <p>
               <RunTimes progress={overview?.progress} />
             </p>
+            <CancelButton />
           </>
         ) : (
           <>

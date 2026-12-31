@@ -254,6 +254,8 @@ async function lookForForm(j) {
 
 /** One line about the last run, shown on the start screen. */
 export const LAST = join(DATA, 'last-run.txt');
+/** The jobs this run is writing right now. Cancelling puts them back. */
+export const inWork = new Set();
 export async function prepareAll() {
   const mine = config.run === 'links';
   if (!mine) { progress('Checking jobs you applied to before', 0, 0, 25, 25); await offerAgain(); }
@@ -266,12 +268,14 @@ export async function prepareAll() {
   let stopped = null, done = 0;
   progress('Writing applications', 0, jobs.length, 30, 100);
   await pool(jobs, config.parallel, async j => {
-    if (stopped) return;
+    if (stopped || getJob(j.id).status !== 'ranked') return; // you may have chosen it under Scored jobs meanwhile
+    inWork.add(j.id);
     try { await prepare(j.id); log(`  ${getJob(j.id).status === 'ready' ? 'ready to review' : 'needs your answer'}: ${j.company} - ${j.title}`); }
     catch (e) {
       if (e instanceof LimitError) { stopped = e; update(j.id, { status: 'ranked' }); }
       else { update(j.id, { status: 'failed', message: `Preparing failed: ${e.message.slice(0, 300)}` }); log(`  failed: ${j.company} - ${j.title}: ${e.message.slice(0, 200)}`); }
     }
+    inWork.delete(j.id);
     progress('Writing applications', ++done, jobs.length, 30, 100);
   });
   if (stopped) throw stopped;

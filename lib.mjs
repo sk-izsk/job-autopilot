@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -37,6 +38,8 @@ CREATE TABLE IF NOT EXISTS jobs(
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'outcome')) db.exec("ALTER TABLE jobs ADD COLUMN outcome TEXT DEFAULT ''");
 // The day a job entered your list, which can be later than the day a search found it.
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'listed_at')) db.exec('ALTER TABLE jobs ADD COLUMN listed_at TEXT');
+// The day it got its score. Empty for jobs scored before this was kept.
+if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'scored_at')) db.exec('ALTER TABLE jobs ADD COLUMN scored_at TEXT');
 
 // Everything the page should tell you, kept until you clear it, and the links you pasted that led to a job under another address.
 db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT DEFAULT CURRENT_TIMESTAMP, text TEXT, job_id INTEGER, seen INTEGER DEFAULT 0);
@@ -103,10 +106,18 @@ export function profileOf(title = '') {
 }
 let support;
 
+// ---------- cancelling ----------
+/** Work started inside `cancellable.run(signal, ...)` ends when that signal does: its programs are closed and no AI is asked any more. */
+export const cancellable = new AsyncLocalStorage();
+export const isStopped = () => !!cancellable.getStore()?.aborted;
+export const CANCEL = join(DATA, 'cancel');
+/** You cancelled the run going on now. An older cancel does not count for a newer run. */
+export function runCancelled() { try { return statSync(CANCEL).mtimeMs >= statSync(join(DATA, 'running')).mtimeMs; } catch { return false; } }
+
 // ---------- running programs ----------
 export function run(cmd, args, { cwd = ROOT, input = '', env = {}, timeout = 600_000, okCodes = [0], giveUp } = {}) {
   return new Promise((ok, fail) => {
-    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, timeout, killSignal: giveUp ? 'SIGKILL' : 'SIGTERM' });
+    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, timeout, signal: cancellable.getStore(), killSignal: giveUp ? 'SIGKILL' : 'SIGTERM' });
     let out = '', err = '';
     p.stdout.on('data', d => { out += d; if (giveUp?.test(out)) p.kill('SIGKILL'); });
     p.stderr.on('data', d => (err += d));
@@ -356,6 +367,7 @@ export async function ask(req) {
   const step = aiFor(req.task), tries = [step, step.backup].filter(Boolean);
   let error;
   for (const [i, ai] of tries.entries()) {
+    cancellable.getStore()?.throwIfAborted();
     const id = idOf(ai), uses = []; let called = false;
     if (spent.has(id)) { error ??= new LimitError(spent.get(id)); continue; }
     if (!Object.hasOwn(engines, ai.engine)) throw new Error(`Unknown AI "${ai.engine}". Use ${Object.keys(engines).join(', ')}.`);
@@ -369,6 +381,7 @@ export async function ask(req) {
       failed.delete(id);
       return answer;
     } catch (e) {
+      if (isStopped()) throw e; // cancelled, so the AI is not to blame and its backup is not asked
       // Out of reach for the rest of this step: a used-up limit, a program that is not there, or two failures in a row.
       const times = (failed.get(id) || 0) + 1; failed.set(id, times);
       const out = e instanceof LimitError || e.code === 'ENOENT' || (tries.length > 1 && times >= 2), next = tries.slice(i + 1).find(x => !spent.has(idOf(x)));

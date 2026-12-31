@@ -8,9 +8,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { basename, dirname, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
 import { apply, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
-import { aiChoice, aiFor, allSteps, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, isMyLink, jobByLink, keepLink, log, notice, notices, path, ROOT, run, update, usage } from './lib.mjs';
+import { aiChoice, aiFor, allSteps, CANCEL, cancellable, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, isMyLink, jobByLink, keepLink, LimitError, log, notice, notices, path, pool, ROOT, run, runCancelled, update, usage } from './lib.mjs';
 import { recent, searched } from './collect.mjs';
-import { allowed, answerPage, jobFiles, LAST, prepare, usOnly, waiting } from './prepare.mjs';
+import { allowed, answerPage, cutoff, jobFiles, LAST, prepare, usOnly, waiting } from './prepare.mjs';
+import { readInFull } from './rank.mjs';
 import { localDay, OUTCOMES, rememberAnswers, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
 export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
@@ -19,7 +20,7 @@ const FILES = { 'resume.pdf': 'application/pdf', 'cover_letter.pdf': 'applicatio
 
 function progressNow() {
   const started = join(DATA, 'running'), f = join(DATA, 'progress.json');
-  try { const since = statSync(started).mtimeMs, p = JSON.parse(readFileSync(f, 'utf8')); return p.at >= since ? { ...p, since } : { text: 'Starting', done: 0, total: 0, pct: 0, since }; } catch { return { text: 'Starting', done: 0, total: 0, pct: 0 }; }
+  try { const since = statSync(started).mtimeMs, p = JSON.parse(readFileSync(f, 'utf8')); if (runCancelled()) return { ...p, text: 'Stopping', done: 0, total: 0, since }; return p.at >= since ? { ...p, since } : { text: 'Starting', done: 0, total: 0, pct: 0, since }; } catch { return { text: 'Starting', done: 0, total: 0, pct: 0 }; }
 }
 
 // Google Sheets opens in the browser where you are signed in, with the list on the clipboard ready to paste.
@@ -62,7 +63,7 @@ export function addLinks(links, file = join(INBOX, 'links.txt')) {
   for (const link of links) {
     const j = jobByLink(link), url = canonicalUrl(link), name = j ? [j.title, j.company].filter(Boolean).join(' at ') || j.url : link;
     if (j?.status === 'new') { update(j.id, { source: 'inbox', source_id: 'link' }); known.push({ id: j.id, text: `Already found: ${name}. It is not scored yet, so it goes first in the next run.` }); }
-    else if (j) known.push({ id: j.id, text: `Already checked: ${name}. ${j.status === 'submitted' ? `You applied${j.applied_at ? ` on ${localDay(j.applied_at)}` : ''}` : j.status === 'ranked' ? `Scored ${j.score}${j.score < (config.minScoreBySource[j.source] ?? config.minScore) ? ', below your lowest score' : ', waiting to be written'}` : `It is ${KNOWN[j.status] || j.status}`}. Nothing was done again.` });
+    else if (j) known.push({ id: j.id, text: `Already checked: ${name}. ${j.status === 'submitted' ? `You applied${j.applied_at ? ` on ${localDay(j.applied_at)}` : ''}` : j.status === 'ranked' ? `Scored ${j.score}${j.score < (config.minScoreBySource[j.source] ?? config.minScore) ? ', below your lowest score. You can still choose it under Scored jobs' : ', waiting to be written'}` : `It is ${KNOWN[j.status] || j.status}`}. Nothing was done again.` });
     else if (waiting.has(url)) known.push({ id: null, text: `Already saved for the next run: ${link}` });
     else { waiting.add(url); fresh.push(link); }
   }
@@ -161,6 +162,60 @@ const background = (id, fn) => fn().catch(e => { log(e.message); tellAbout(getJo
 /** Waits its turn. Once a window is waiting for you, the next one may start, so several can be open side by side. */
 export const queue = (id, work) => { line = line.then(() => new Promise(next => background(id, () => work((status, message) => { update(id, { status, message }); if (status === 'your_turn') { tellAbout(getJob(id), message); next(); } })).finally(next))); };
 
+let writingStop = new AbortController();
+/** Writes one job outside a run. `j` is the job as it was before, and cancelling makes it that again. */
+function write(j, work = () => prepare(j.id), { signal } = writingStop) {
+  const undo = () => { if (getJob(j.id).status === 'preparing') update(j.id, { status: j.status, message: j.message, form: j.form, url: j.url }); };
+  return background(j.id, () => cancellable.run(signal, async () => {
+    const cancelled = new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+    try { signal.throwIfAborted(); await Promise.race([work(), cancelled]); }
+    catch (e) { if (!signal.aborted) throw e; undo(); }
+  }));
+}
+/** Stops the run and everything being written. Applications already being sent go on, because half a form helps nobody. */
+function cancel() {
+  const running = existsSync(join(DATA, 'running')), busy = db.prepare(`SELECT count(*) n FROM jobs WHERE status='preparing'`).get().n;
+  if (!running && !busy) throw new Error('Nothing is running any more');
+  if (running) { auto = null; writeFileSync(CANCEL, ''); writeFileSync(LAST, 'cancelled by you. Everything finished before that is kept.'); }
+  writingStop.abort(new Error('Cancelled')); writingStop = new AbortController();
+  log('Cancelled by you'); notice('You cancelled the work going on. What was finished is kept, and jobs that were half written are back where they were.');
+}
+
+const isScored = j => j.score !== null && ['ranked', 'new'].includes(j.status);
+/** Every job with a score that was not written, best first. "quick" ones only had the first look. */
+const scoredJobs = () => db.prepare(`SELECT id, url, title, company, location, posted, source, score, tier, reason, status, coalesce(scored_at, found_at) at FROM jobs WHERE status IN ('ranked','new') AND score IS NOT NULL ORDER BY score DESC, id DESC`).all()
+  .map(({ at, status, ...j }) => ({ ...j, day: localDay(`${at.replace(' ', 'T')}Z`), quick: status === 'new', lowest: cutoff(j.source) }));
+let writing = Promise.resolve();
+/** Writes the jobs you chose under Scored jobs, whatever their score. */
+export function writeChosen(ids) {
+  const running = existsSync(join(DATA, 'running')), chosen = [], failed = []; let stopped = false;
+  for (const id of new Set(Array.isArray(ids) ? ids : [])) {
+    const j = Number.isInteger(id) ? getJob(id) : null;
+    if (!j || !isScored(j)) failed.push(`${j?.company || id}: not in this list any more`);
+    else if (running && j.status === 'new') failed.push(`${j.company || j.title}: the run going on now may still score it, so try again after it`);
+    else { update(id, { status: 'preparing', message: 'Waiting to be written' }); chosen.push(j); }
+  }
+  // After the ones you chose before, so there are never more at once than a run would write.
+  const stop = writingStop;
+  writing = writing.then(() => pool(chosen, config.parallel, before => write(before, async () => {
+    const { id } = before, back = () => update(id, { status: before.status, message: '' });
+    if (stopped) return back();
+    try {
+      const j = getJob(id);
+      if (j.description.length < 800) {
+        if (!await readInFull(j)) return;
+        if (j.description.length < 400) return update(id, { status: 'needs_jd', message: 'The page has almost no text, so nothing could be written from it. Paste the job description here.' });
+      }
+      await prepare(id);
+    } catch (e) {
+      if (!(e instanceof LimitError)) throw e;
+      if (!stopped) notice(`Usage limit reached: ${e.message.slice(0, 200)}. The chosen jobs that were not written are back under Scored jobs.`);
+      stopped = true; back();
+    }
+  }, stop)));
+  return { writing: chosen.length, failed };
+}
+
 const looking = new Set();
 const actions = {
   approve(j, { answers }, batch) {
@@ -224,12 +279,12 @@ const actions = {
     const said = `${prep.gap_questions.map(q => `Q: ${q}`).join('\n')}\nUser: ${String(text || 'skip').slice(0, 9000)}`;
     if (remember && prep.gap_questions.length) appendFileSync(join(DATA, 'gap-answers.md'), `\n${said}\n`);
     update(j.id, { gap_answers: `${j.gap_answers}\n${trapOk ? '[TRAP OK]' : ''}\n${prep.gap_questions.length ? said : ''}`, status: 'preparing', message: 'Writing the documents' });
-    background(j.id, () => prepare(j.id));
+    write(j);
   },
   jd(j, { text }) {
     if (j.status !== 'needs_jd' || !(text?.trim().length > 200)) throw new Error('Paste the full job description');
     update(j.id, { description: text.slice(0, 30_000), status: 'preparing', message: 'Writing the documents' });
-    background(j.id, () => prepare(j.id));
+    write(j);
   },
   /** Opens the form filled in again and leaves submit to you, for one that may not have gone through. */
   reopen(j, { answers }) {
@@ -262,12 +317,12 @@ const actions = {
     if (db.prepare('SELECT 1 FROM jobs WHERE url=? AND id<>?').get(to.href, j.id)) throw new Error('That link belongs to another job in your list');
     keepLink(j.url, j.id);
     update(j.id, { url: to.href, form: null, status: 'preparing', message: 'Reading the form' });
-    background(j.id, () => prepare(j.id));
+    write(j);
   },
   retry(j) {
     if (!['failed', 'ready'].includes(j.status)) throw new Error('Cannot redo this one now');
     update(j.id, { status: 'preparing', message: 'Trying again', form: null });
-    background(j.id, () => prepare(j.id));
+    write(j);
   },
   async show(j, { file }) { await run('open', [Object.hasOwn(FILES, file || '') ? jobFiles(j)[file] : jobFiles(j).dir]); }, // the page never loads a PDF: some browsers download it
 };
@@ -293,10 +348,13 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.method === 'GET' && doc && existsSync(jobFiles(doc)[file[2]])) { const f = jobFiles(doc)[file[2]]; return send(200, readFileSync(f), FILES[file[2]], { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(f))}` }); }
       if (req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
-        practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), progress: progressNow(), notices: notices(),
+        practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), cancelling: existsSync(join(DATA, 'running')) && runCancelled(), progress: progressNow(), notices: notices(),
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked','dismissed') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
       if (req.method === 'GET' && url.pathname === '/api/settings') return send(200, settings());
+      if (req.method === 'GET' && url.pathname === '/api/scored') return send(200, { jobs: scoredJobs() });
+      const posting = /^\/api\/scored\/(\d+)$/.exec(url.pathname);
+      if (req.method === 'GET' && posting) return send(200, { description: getJob(Number(posting[1]))?.description || '' });
       if (req.method === 'GET' && url.pathname === '/api/models') return send(200, await allModels());
       if (req.method === 'GET' && url.pathname === '/api/usage') return send(200, usage([1, 7, 30].find(n => n === Number(url.searchParams.get('days'))) || 1));
       if (req.method !== 'POST') return send(404, { error: 'not found' });
@@ -308,6 +366,8 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
         if (!links.length) throw new Error('Paste at least one full link, starting with https://');
         return send(200, { ...addLinks(links), bad });
       }
+      if (url.pathname === '/api/cancel') { cancel(); return send(200, { ok: true }); }
+      if (url.pathname === '/api/write') return send(200, writeChosen(body.ids));
       if (url.pathname === '/api/send-all') {
         const batch = { bad: 0 }, failed = []; let sending = 0;
         for (const id of Array.isArray(body.ids) ? body.ids : []) {

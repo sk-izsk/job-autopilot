@@ -42,6 +42,8 @@ Skill questions no longer hold a job back: the resume is written without claimin
 
 For a single job: check the resume and answers, then press **Approve and submit**. A browser window opens and fills the form. If the site wants a CAPTCHA, code or missing answer, finish it in that window. **Finish and close** stops everything, n8n included.
 
+**Hold to cancel**, next to the progress, stops the search, scoring or writing going on now and keeps the dashboard open. Finished work is kept and half-written jobs go back where they were. Applications already being sent are not stopped. Jobs a cancelled search found but did not score wait under **Score older jobs**.
+
 Unless you choose Automatic, nothing is submitted until you press **Approve and submit** or **Send**. Emails always wait for you.
 
 ## Set up once
@@ -103,6 +105,8 @@ Lever checks that a person is sending. The tool fills the form in and leaves Sub
 
 The list shows one day, today when you open it. Pick another date, press **All days**, or use **Still open from other days** below the list. Search looks through every day. **Send all complete** covers only the day you are looking at.
 
+- **Drag:** drop a job on another column to open it at the step that is left; nothing is sent or changed by dropping. Drag a column by its title, or use the arrow keys on its handle, to change the order. This browser remembers it.
+- **Scored jobs:** every job that got a score but was not written, by the day it was scored, with its score, the reason and the posting. Tick the ones you like and press **Write**: your lowest score does not count for these. Automatic sending still leaves out anything that scores below it.
 - **Your own links:** paste one or many into **Add job links** at the top of the dashboard, separated by commas, spaces or new lines. **Run only my links** on the home page scores and writes just those, with no search. **Find new jobs** includes them too. A link that scores below your lowest score is not written, and Notifications says so.
 
 ## Voluntary questions

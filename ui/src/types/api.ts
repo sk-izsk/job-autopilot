@@ -91,6 +91,8 @@ export interface Overview {
   practice: boolean
   auto: boolean
   running: boolean
+  // You cancelled the run, and its last step is closing.
+  cancelling?: boolean
   progress?: Progress | null
   notices: Notice[]
   jobs: Job[]
@@ -187,6 +189,24 @@ export interface LinkResult {
   added: number
   known: { id: number | null; text: string }[]
   bad: string[]
+}
+
+/** A job that got a score but was not written. */
+export interface ScoredJob {
+  id: number
+  day: string
+  url: string
+  title: string
+  company: string
+  location?: string | null
+  posted?: string | null
+  source?: string | null
+  score: number
+  tier?: string | null
+  reason?: string | null
+  // Only the first look, not the whole posting.
+  quick: boolean
+  lowest: number
 }
 
 export type JobAction =

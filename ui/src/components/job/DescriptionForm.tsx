@@ -14,6 +14,7 @@ export const DescriptionForm: React.FC<{ jobId: number }> = ({ jobId }) => {
       <textarea
         className={field}
         rows={12}
+        data-attention
         aria-label="Job description"
         value={text}
         onChange={(event) => setText(event.target.value)}

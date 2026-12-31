@@ -1,4 +1,5 @@
 import type { Progress } from '@app-types/api'
+import { CancelButton } from '@components/topBar/CancelButton'
 import * as styles from '@components/topBar/topBar.css'
 import { useNow, useToday } from '@hooks/useClock'
 import { useOverview } from '@hooks/useOverview'
@@ -36,6 +37,7 @@ export const RunProgress: React.FC = () => {
           <span id={textId}>{work.text}</span>
         </span>
         {overview?.running ? <RunTimes progress={overview.progress} /> : null}
+        <CancelButton />
       </div>
       {/* Without a number the bar moves by itself. */}
       <progress aria-labelledby={textId} max={100} value={work.pct ?? undefined} />

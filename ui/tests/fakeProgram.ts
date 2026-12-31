@@ -79,6 +79,7 @@ export const startFakeProgram = (jobs: Job[] = [], part: Partial<Overview> = {})
   const answers: Record<string, Answer> = {
     '/api/jobs': () => overview,
     '/api/settings': (body) => ({ ...SETTINGS, ...body }),
+    '/api/scored': () => ({ jobs: [] }),
     '/api/models': () => ({ engines: ENGINES }),
     '/api/usage?days=1': () => ({ steps: [], days: [] }),
     '/api/apify': () => ({ on: false, tokens: [] }),
