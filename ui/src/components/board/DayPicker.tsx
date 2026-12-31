@@ -1,11 +1,14 @@
-import * as styles from '@components/board/board.css'
+import { Calendar } from '@components/board/Calendar'
+import { calendar } from '@components/board/calendar.css'
+import { button } from '@components/common/button.css'
 import { PillGroup } from '@components/common/PillGroup'
 import { useToday } from '@hooks/useClock'
 import { useListStore } from '@stores/listStore'
-import { field } from '@styles/layout.css'
-import { cx } from '@utils/cn'
-import React, { useEffect, useRef } from 'react'
+import { formatDay } from '@utils/dates'
+import { CalendarDays } from 'lucide-react'
+import React, { useRef, useState } from 'react'
 
+const CALENDAR_ID = 'calendar'
 const DAYS = [
   { value: 'today', title: 'Today' },
   { value: 'all', title: 'All days' },
@@ -15,15 +18,9 @@ export const DayPicker: React.FC = () => {
   const day = useListStore((state) => state.day)
   const setDay = useListStore((state) => state.setDay)
   const today = useToday()
-  const dateRef = useRef<HTMLInputElement>(null)
+  const calendarRef = useRef<HTMLDivElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
   const shown = day ?? today
-
-  // While you type a date the field has no date yet, and must not be filled in for you.
-  useEffect(() => {
-    if (dateRef.current && dateRef.current !== document.activeElement) {
-      dateRef.current.value = shown
-    }
-  }, [shown])
 
   return (
     <>
@@ -33,14 +30,30 @@ export const DayPicker: React.FC = () => {
         chosen={day === '' ? 'all' : shown === today ? 'today' : null}
         onChoose={(value) => setDay(value === 'all' ? '' : null)}
       />
-      <input
-        ref={dateRef}
-        className={cx(field, styles.date)}
-        type="date"
+      <button type="button" className={button} popoverTarget={CALENDAR_ID}>
+        <CalendarDays />
+        {shown ? formatDay(shown) : 'Pick a day'}
+      </button>
+      <div
+        ref={calendarRef}
+        id={CALENDAR_ID}
+        className={calendar}
+        popover="auto"
+        role="dialog"
         aria-label="Show jobs added on"
-        defaultValue={shown}
-        onChange={(event) => setDay(event.target.value || null)}
-      />
+        onToggle={({ newState }) => setIsOpen(newState === 'open')}
+      >
+        {isOpen ? (
+          <Calendar
+            chosen={shown || today}
+            today={today}
+            onChoose={(chosen) => {
+              setDay(chosen === today ? null : chosen)
+              calendarRef.current?.hidePopover()
+            }}
+          />
+        ) : null}
+      </div>
     </>
   )
 }

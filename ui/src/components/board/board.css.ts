@@ -11,7 +11,6 @@ export const tools = style({
   gap: '8px 16px',
   margin: '40px 0 16px',
 })
-export const date = style({ width: 'auto' })
 export const sendAll = style({ marginLeft: 'auto' })
 
 // Only a round button until you use it or something is in it.

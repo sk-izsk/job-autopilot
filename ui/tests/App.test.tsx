@@ -372,7 +372,10 @@ describe('job links', () => {
     program.answer('/api/link', () => ({ added: 1, known: [], bad: ['nope'] }))
     open()
 
-    const box = await screen.findByRole('textbox', { name: /Job links/ })
+    await userEvent.click(await screen.findByRole('button', { name: 'Add job links' }))
+    const box = screen.getByRole('textbox', { name: 'Job links' })
+    expect(box).toHaveFocus()
+    expect(box).toHaveAccessibleDescription(/a comma, a space or a new line/)
     fireEvent.change(box, { target: { value: 'https://a.com/1,2 nope' } })
     fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
@@ -385,6 +388,60 @@ describe('job links', () => {
     ])
     expect(screen.getByText(/1 link saved for the next run. Still in the box/)).toBeVisible()
   })
+})
+
+describe('the Google Sheet', () => {
+  it('says to paste before the sheet opens, and only then copies', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/sheet', () => ({ again: false }))
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Google Sheet' }))
+    expect(await screen.findByText(/a new, empty sheet/)).toBeVisible()
+    expect(program.posts).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Copy my list and open the sheet' }))
+
+    expect(await screen.findByText(/click cell A1 and press/)).toBeVisible()
+    expect(program.getPosts('/api/sheet')).toHaveLength(1)
+  })
+})
+
+describe('shortcuts', () => {
+  it('open the links, but not while you type or with a window open', async () => {
+    startFakeProgram([makeJob({ questions: [makeQuestion()] })])
+    open('#7')
+
+    await userEvent.type(await screen.findByRole('textbox', { name: /Full name/ }), 'l?')
+    expect(screen.queryByRole('dialog', { name: 'Add job links' })).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'l', metaKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Add job links' })).toBeNull()
+    fireEvent.keyDown(document.body, { key: 'l' })
+    expect(screen.getByRole('dialog', { name: 'Add job links' })).toBeVisible()
+    fireEvent.keyDown(document.body, { key: '?' })
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
+  })
+
+  it('goes from any page to the search', async () => {
+    startFakeProgram([makeJob()])
+    open('#7')
+    await screen.findByRole('heading', { name: 'Frontend engineer' })
+
+    fireEvent.keyDown(document.body, { key: '/' })
+
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+  })
+})
+
+it('switches between light and dark, and follows the Mac again when you go back', async () => {
+  startFakeProgram()
+  open()
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Switch to dark mode' }))
+  expect(document.documentElement.style.colorScheme).toBe('dark')
+  expect(localStorage.getItem('theme')).toBe('dark')
+  fireEvent.keyDown(document.body, { key: 't' })
+  expect(document.documentElement.style.colorScheme).toBe('')
+  expect(localStorage.getItem('theme')).toBe('')
 })
 
 describe('addresses', () => {

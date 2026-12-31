@@ -49,6 +49,10 @@ export default defineConfig({
     // The program only answers its own address.
     proxy: { '/api': { target: server, changeOrigin: true } },
   },
+  build: {
+    // Older targets turn light-dark() into the setting of the Mac, and the switch would do nothing.
+    cssTarget: ['chrome123', 'safari17.5', 'firefox120'],
+  },
   plugins: [react(), vanillaExtractPlugin(), devToken()],
   test: {
     globals: true,

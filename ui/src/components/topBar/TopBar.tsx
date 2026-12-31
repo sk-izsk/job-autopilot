@@ -2,20 +2,21 @@ import { Button } from '@components/common/Button'
 import { button } from '@components/common/button.css'
 import { NOTICES_ID } from '@components/notices/NoticesDrawer'
 import { FinishButton } from '@components/topBar/FinishButton'
-import { LinkForm } from '@components/topBar/LinkForm'
 import { RunProgress } from '@components/topBar/RunProgress'
 import { SoundButton } from '@components/topBar/SoundButton'
 import { StatusLine } from '@components/topBar/StatusLine'
+import { ThemeButton } from '@components/topBar/ThemeButton'
 import * as styles from '@components/topBar/topBar.css'
 import { useRefresh } from '@hooks/useJobAction'
 import { useMarkGlide } from '@hooks/useMarkGlide'
 import { useOverview } from '@hooks/useOverview'
 import { PATHS } from '@routes/paths'
 import { api } from '@services/api'
+import { openModal } from '@stores/modalStore'
 import { showToast } from '@stores/toastStore'
 import { hiddenText, pill, pills } from '@styles/layout.css'
 import { cx } from '@utils/cn'
-import { Bell, ChartColumn, CircleStop, House, Settings, Sheet } from 'lucide-react'
+import { Bell, ChartColumn, CircleStop, House, Keyboard, Plus, Settings, Sheet } from 'lucide-react'
 import React, { useRef } from 'react'
 import { NavLink, useLocation } from 'react-router'
 
@@ -24,17 +25,6 @@ const PAGES = [
   { path: PATHS.settings, title: 'Settings', Icon: Settings },
   { path: PATHS.usage, title: 'Token use', Icon: ChartColumn },
 ]
-
-const openSheet = async () => {
-  const { again } = await api.openSheet()
-
-  showToast(
-    again
-      ? 'Your Google Sheet is open. Click cell A1 and press ⌘V to update it.'
-      : 'A new Google Sheet is open. Press ⌘V to paste your applications. To reuse that sheet, put its link in Settings.',
-    false,
-  )
-}
 
 export const TopBar: React.FC = () => {
   const { overview } = useOverview()
@@ -70,8 +60,11 @@ export const TopBar: React.FC = () => {
             Stop sending
           </Button>
         ) : null}
-        <LinkForm />
-        <Button onPress={openSheet}>
+        <Button onPress={() => openModal('links')}>
+          <Plus />
+          Add job links
+        </Button>
+        <Button onPress={() => openModal('sheet')}>
           <Sheet />
           Google Sheet
         </Button>
@@ -83,7 +76,17 @@ export const TopBar: React.FC = () => {
           <Bell />
           {unread > 0 ? `Notifications (${unread})` : 'Notifications'}
         </button>
+        <ThemeButton />
         <SoundButton />
+        <button
+          type="button"
+          className={cx(button, styles.iconOnly, styles.keys)}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+          onClick={() => openModal('keys')}
+        >
+          <Keyboard />
+        </button>
         <FinishButton />
       </div>
       <StatusLine />
