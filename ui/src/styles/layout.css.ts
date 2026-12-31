@@ -29,6 +29,8 @@ export const field = style({
   border: `1px solid ${color.line}`,
   borderRadius: 8,
   background: color.card,
+  // Inside a date field the day, month and year get the focus, not the field.
+  ':focus-within': { outline: `2px solid ${color.go}`, outlineOffset: 2 },
 })
 globalStyle(`textarea${field}`, { minHeight: 96, resize: 'vertical' })
 
