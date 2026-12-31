@@ -103,7 +103,7 @@ Lever checks that a person is sending. The tool fills the form in and leaves Sub
 
 The list shows one day, today when you open it. Pick another date, press **All days**, or use **Still open from other days** below the list. Search looks through every day. **Send all complete** covers only the day you are looking at.
 
-- **Your own links:** paste one or many into **Paste job links** at the top of the dashboard, separated by commas, spaces or new lines. They are always read in full on the next **Find new jobs** run.
+- **Your own links:** paste one or many into **Add job links** at the top of the dashboard, separated by commas, spaces or new lines. **Run only my links** on the home page scores and writes just those, with no search. **Find new jobs** includes them too. A link that scores below your lowest score is not written, and Notifications says so.
 
 ## Voluntary questions
 

@@ -22,8 +22,9 @@ interface AnswerFieldProps {
 export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => {
   const id = useId()
   const hintId = useId()
+  const helpId = useId()
   const [saved, setValue] = useDraft(getAnswerDraft(jobId, question), question.value)
-  const { type, last } = question
+  const { type, last, help } = question
   const options = question.options ?? []
   const value = toFieldValue(question, saved)
   const state = getFieldState(question, value)
@@ -39,7 +40,8 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
     className: field,
     value,
     required: question.required,
-    'aria-describedby': state === 'answered' ? undefined : hintId,
+    'aria-describedby':
+      [help && helpId, state !== 'answered' && hintId].filter(Boolean).join(' ') || undefined,
     onChange: (event: { target: { value: string } }) => setValue(event.target.value),
   }
 
@@ -93,6 +95,11 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
       <label className={styles.label} htmlFor={id}>
         {label} {hint}
       </label>
+      {help ? (
+        <p id={helpId} className={styles.help}>
+          {help}
+        </p>
+      ) : null}
       {options.length > 0 ? (
         <select {...props}>
           <option value="">Choose...</option>

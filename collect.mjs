@@ -14,13 +14,14 @@ export const recent = (now = Date.now()) => { const at = searched(); return conf
 
 export async function collect() {
   cleanUp();
-  if (config.run !== 'full') return log('Not searching this time, using the jobs already found');
-  const at = searched(), skip = config.searchAgain ? [] : recent();
+  const mine = config.run === 'links', sources = mine ? ['inbox'] : config.sources;
+  if (config.run !== 'full' && !mine) return log('Not searching this time, using the jobs already found');
+  const at = searched(), skip = mine || config.searchAgain ? [] : recent();
   const save = () => writeFileSync(SEARCHED, JSON.stringify(at));
-  at.run = Date.now(); save();
+  if (!mine) { at.run = Date.now(); save(); }
   if (skip.length) log(`Searched less than ${config.searchEveryHours ?? 6} hours ago, so skipped: ${skip.join(', ')}`);
-  for (const [i, name] of config.sources.entries()) {
-    progress(`Searching for jobs: ${name}`, i, config.sources.length, 0, 15);
+  for (const [i, name] of sources.entries()) {
+    progress(`Searching for jobs: ${name}`, i, sources.length, 0, 15);
     if (skip.includes(name)) continue;
     try {
       log(`Looking in ${name}...`);

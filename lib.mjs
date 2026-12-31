@@ -161,8 +161,10 @@ let steps = {};
 let simple = null, advanced = false;
 const easy = name => ({ engine: name, model: '', effort: '', ...config.ai[name]?.strong });
 const spent = new Map(), failed = new Map();
-/** full: search, score and write. write: only write the best waiting jobs. older: score jobs found before, then write. */
-export const RUNS = ['full', 'write', 'older'];
+/** full: search, score and write. write: only write the best waiting jobs. older: score jobs found before, then write. links: only the links you pasted, nothing else. */
+export const RUNS = ['full', 'write', 'older', 'links'];
+/** A link you pasted yourself. Jobs from alert emails share its source, but not this mark. */
+export const isMyLink = j => j.source === 'inbox' && j.source_id === 'link';
 config.run = 'full'; config.send = 'ask';
 export function useChoices(c) {
   if (c.steps) steps = { ...steps, ...c.steps };

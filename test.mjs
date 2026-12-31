@@ -1,7 +1,7 @@
 // npm test: runs against a fake application site and a fake AI. Never contacts an employer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ const { addJob, aiFor, profileOf, allSteps, ask, canonicalUrl, checkSteps, confi
 const { apply, readForm } = await import('./form.mjs');
 
 const { findDirect, sameTitle } = await import('./find.mjs');
-const { cleanUp, jobFiles, offerAgain, pdf, prepare, safeName } = await import('./prepare.mjs');
+const { cleanUp, jobFiles, offerAgain, pdf, prepare, prepareAll, safeName } = await import('./prepare.mjs');
 const { answersFor, leaked, recallAnswers, rememberAnswers, SHEET, siteOf, takeSlot, writeSheet } = await import('./records.mjs');
 const { serve, PORT } = await import('./server.mjs');
 const { parsePipeline } = await import('./sources/career-ops.mjs');
@@ -30,12 +30,13 @@ const FORM = (extra = '') => page(`<h1>Engineer</h1><form method="post" action="
 <label for="c">Country *</label><select id="c" name="country" required><option value="">Pick</option><option value="ca">Canada</option><option value="us">USA</option></select>
 <fieldset><legend>Need sponsorship? *</legend><label><input type="radio" name="visa" value="1" required>Yes</label><label><input type="radio" name="visa" value="0">No</label></fieldset>
 <label for="city">City *</label><input id="city" role="combobox" name="city" required autocomplete="off"><input name="trap" aria-hidden="true" tabindex="-1"><ul id="opts" hidden><li role="option">Montréal</li><li role="option">Toronto</li></ul>
-<label for="w">Why us?</label><textarea id="w" name="why"></textarea>${extra}
+<label for="w">Why us?</label><textarea id="w" name="why" aria-describedby="wh"></textarea><small id="wh">Two sentences at most</small>${extra}
 <button type="submit">Submit application</button></form>
 <script>city.onfocus=city.onclick=()=>opts.hidden=false;opts.onclick=e=>{city.value=e.target.textContent;opts.hidden=true};city.onkeydown=e=>{if(e.key==='Escape')opts.hidden=true}</script>`);
 const site = createServer((req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   if (req.url === '/submit') { let b = ''; req.setEncoding('latin1'); req.on('data', d => (b += d)); req.on('end', () => { received.push(b); res.end(page('<p>Thank you for applying!</p>')); }); return; }
+  if (req.url === '/story') return res.end(FORM('<div class="x-field-entry"><label for="s">Choose one to share with us (150 words max)</label><div class="x-description"><ul><li><p><b>Something you</b> built</p></li><li><p>Surprise us.</p></li></ul></div><textarea id="s" name="story"></textarea><button type="button">Clear</button></div>'));
   if (req.url === '/cookies') return res.end(FORM().replace('</form>', '</form><div id="ck" style="position:fixed;inset:0;z-index:9;background:#fff"><button type="button" onclick="document.title=\'accepted\'">Accept All</button><button type="button" onclick="ck.remove()">Reject All</button></div>'));
   if (req.url === '/rebuild') return res.end(FORM().replace('</form>', '</form><script>setTimeout(() => document.querySelectorAll("[data-ap]").forEach(e => e.removeAttribute("data-ap")), 1500)</script>'));
   if (req.url === '/twice') return res.end(FORM().replace('action="/submit"', 'action="/applied"'));
@@ -193,7 +194,7 @@ test('daily limit counts a whole application system, and resets the next day', (
   db.exec("UPDATE sends SET at=datetime('now','-1 day')"); takeSlot('https://job-boards.greenhouse.io/b');
 });
 test('a pasted link of a known job is only reported, a new one is saved once', async () => {
-  const { addLinks, checkSettings } = await import('./server.mjs'), { jobByLink, keepLink, notices } = await import('./lib.mjs');
+  const { addLinks, checkSettings } = await import('./server.mjs'), { isMyLink, jobByLink, keepLink, notices } = await import('./lib.mjs');
   const file = join(mkdtempSync(join(tmpdir(), 'inbox-')), 'links.txt');
   try {
     addJob({ url: 'https://ca.linkedin.com/jobs/view/web-developer-at-known-co-4412345678', title: 'Web developer', company: 'Known Co', source: 'google', score: 41, verdict: 'Skip' });
@@ -204,7 +205,7 @@ test('a pasted link of a known job is only reported, a new one is saved once', a
     const r = addLinks(['https://www.linkedin.com/jobs/view/4412345678', 'https://known.example/jobs/2', 'https://fresh.example/a', 'https://fresh.example/a?utm_source=x'], file);
     assert.equal(readFileSync(file, 'utf8'), 'https://fresh.example/a\n');
     assert.equal(r.added, 1); assert.equal(r.known.length, 3); assert.match(r.known[0].text, /Scored 41, below/); assert.match(r.known[1].text, /goes first/); assert.match(r.known[2].text, /Already saved/);
-    assert.equal(jobByLink('https://known.example/jobs/2').source, 'inbox'); assert.equal(notices()[0].text, r.known[2].text);
+    assert.equal(jobByLink('https://known.example/jobs/2').source, 'inbox'); assert.ok(isMyLink(jobByLink('https://known.example/jobs/2'))); assert.equal(notices()[0].text, r.known[2].text);
     keepLink('https://old.example/9', known.id); assert.equal(jobByLink('https://old.example/9').id, known.id, 'a job that moved is still found');
   } finally { db.prepare("DELETE FROM jobs WHERE company='Known Co'").run(); }
   assert.equal(checkSettings({ sheetUrl: 'https://docs.google.com/spreadsheets/d/a_B-1/edit?gid=0#gid=0' }).sheetUrl, 'https://docs.google.com/spreadsheets/d/a_B-1/edit');
@@ -396,6 +397,17 @@ test('a run scores only what its search found, the best get the full read, and w
   config.run = 'older'; await rank(); assert.deepEqual(asked.at(-1)[1].sort(), ['Dev 71', 'Dev 99']);
   const { waiting } = await import('./prepare.mjs'), ok = () => waiting().map(j => j.score).filter(x => [71, 83, 95, 99].includes(x));
   assert.deepEqual(ok(), [99, 95, 83, 71]); config.minScore = 90; assert.deepEqual(ok(), [99, 95], 'your lowest score decides what is written');
+  // Only my links: no search, no other waiting jobs, no alert emails, and a low score is reported.
+  config.minScore = 70; asked.length = 0; const { INBOX, isMyLink, notices } = await import('./lib.mjs'), before = searched().run;
+  mkdirSync(INBOX, { recursive: true }); writeFileSync(join(INBOX, 'links.txt'), 'https://rank.test/mine\n'); writeFileSync(join(INBOX, 'alert.txt'), 'an alert email');
+  add(88, '2099-01-01 00:00:00'); Object.assign(config, { run: 'links', sources: ['nope'] }); await collect();
+  assert.equal(searched().run, before); assert.ok(existsSync(join(INBOX, 'alert.txt')), 'emails wait for a full run'); rmSync(join(INBOX, 'alert.txt'));
+  const own = db.prepare("SELECT * FROM jobs WHERE url='https://rank.test/mine'").get(); assert.ok(isMyLink(own));
+  update(own.id, { title: 'Dev 40', description: 'x'.repeat(900) }); await rank();
+  assert.deepEqual(asked.flatMap(a => a[1]).filter(t => t !== 'Dev 40'), [], 'nothing else is scored'); assert.match(notices()[0].text, /scored 40, below.*Dev 40/);
+  // Writing: only my link is tried (the fake AI fails it), other jobs above the lowest score stay waiting.
+  update(own.id, { score: 90, form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [] }), prep: JSON.stringify({ note: 'n' }) }); await prepareAll();
+  assert.equal(getJob(own.id).status, 'failed'); assert.deepEqual(ok(), [99, 95, 83, 71]);
   // A source searched a moment ago is skipped, after six hours it is not.
   config.sources = ['linkedin', 'inbox']; const key = `linkedin ${config.profiles.join('+')}`, now = Date.now();
   writeFileSync(join(process.env.AUTOPILOT_DATA, 'searched.json'), JSON.stringify({ [key]: now - 36e5 }));
@@ -552,6 +564,12 @@ test('Google results keep single postings only', async () => {
   const { clean } = await import('./sources/google.mjs'); assert.equal(clean('https://x.wd3.myworkdayjobs.com/en-CA/C/job/Dev_R1/apply/useMyLastApplication'), 'https://x.wd3.myworkdayjobs.com/en-CA/C/job/Dev_R1');
   assert.ok(!isPosting('https://job-boards.greenhouse.io/gitlab') && !isPosting('https://ca.indeed.com/q-react-jobs.html'));
 });
+test('the text under a question is read with it, and only its own', async () => {
+  const { fields } = await readForm(`${base}/story`), of = key => fields.find(f => f.key === key);
+  assert.equal(of('textarea:story').label, 'Choose one to share with us (150 words max)');
+  assert.equal(of('textarea:story').help, 'Something you built\nSurprise us.');
+  assert.equal(of('textarea:why').help, 'Two sentences at most'); assert.equal(of('text:name').help, '');
+});
 test('LaTeX cannot read other files', async () => {
   await assert.rejects(pdf('\\documentclass{article}\\begin{document}\\input{/etc/passwd}\\end{document}', process.env.AUTOPILOT_DATA, 'x', ''), /tried to use/);
 });
@@ -578,7 +596,7 @@ test('whole path: gap question, documents, review page, approve', async () => {
   assert.equal((await post(`/api/jobs/${id}/approve`, { answers })).status, 400, 'not ready yet');
   update(id, { status: 'needs_you' }); // the page sends old skill questions back to be written; here we answer one instead
   await post(`/api/jobs/${id}/answer`, { text: 'Two years at Acme' }); await until('ready');
-  assert.ok(prompts[1].includes('Two years at Acme'));
+  assert.ok(prompts[1].includes('Two years at Acme')); assert.ok(prompts[1].includes('Two sentences at most'), 'the AI sees the text under a question');
   assert.ok(existsSync(join(process.env.AUTOPILOT_DATA, 'applications', `Fake_Co_${id}`, 'Zeeshan_Resume_Fake_Co.pdf')));
   assert.equal(JSON.parse(getJob(id).prep).email_to, null, 'an address that is not in the posting is dropped');
   assert.equal((await post(`/api/jobs/${id}/approve`, { answers: {} })).status, 400, 'blank required answers');

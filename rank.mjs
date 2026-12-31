@@ -5,7 +5,7 @@ import { isManualSite } from './form.mjs';
 import { findDirect } from './find.mjs';
 import { allowed, cutoff } from './prepare.mjs';
 import { searched } from './collect.mjs';
-import { ask, canonicalUrl, config, db, keepLink, LimitError, list, log, obj, path, pool, profileOf, progress, readIf, run, str, update } from './lib.mjs';
+import { ask, canonicalUrl, config, db, isMyLink, keepLink, LimitError, list, log, notice, obj, path, pool, profileOf, progress, readIf, run, str, update } from './lib.mjs';
 
 const RESUMES = { engineering: ['base_resume.tex'], pm: ['base_resume.tex', 'resumes/pm/mode-pm.md'], support: ['resumes/support/base_resume.tex'], store: ['resumes/store/base_resume.tex'] };
 
@@ -54,7 +54,7 @@ export async function rank() {
   if (config.run === 'write') return log('Not scoring this time, using the jobs already scored');
   // A full run scores what its own search found. Older leftovers wait until you ask for them.
   const since = config.run === 'older' ? '' : new Date(searched().run || 0).toISOString().slice(0, 19).replace('T', ' ');
-  const fresh = db.prepare(`SELECT * FROM jobs WHERE status='new' ORDER BY source='inbox' DESC, posted DESC`).all().filter(j => j.source === 'inbox' || j.found_at >= since).filter(j => !j.title || j.source === 'inbox' || (config.profiles.includes(j.profile) && allowed(j))).slice(0, config.maxRankPerRun);
+  const fresh = db.prepare(`SELECT * FROM jobs WHERE status='new' ORDER BY source='inbox' DESC, posted DESC`).all().filter(j => config.run === 'links' ? isMyLink(j) : j.source === 'inbox' || j.found_at >= since).filter(j => !j.title || j.source === 'inbox' || (config.profiles.includes(j.profile) && allowed(j))).slice(0, config.maxRankPerRun);
   log(`Ranking ${fresh.length} new jobs...`);
   let stopped = null, text = '', count = 0, total = 0, from = 0, to = 0;
   const phase = (t, n, a, b) => { [text, count, total, from, to] = [t, 0, n, a, b]; progress(text, 0, total, from, to); };
@@ -99,6 +99,8 @@ export async function rank() {
   phase('Scoring the best ones', keep.filter(j => !j.unread && config.profiles.includes(j.profile)).length, 21, 25);
   for (const profile of config.profiles)
     await each(chunks(keep.filter(j => j.profile === profile && !j.unread), 6), 2, async batch => { for (const x of await score(batch, profile, 0)) { save(x); done.push(x); } });
+
+  for (const x of done) if (isMyLink(x.job) && x.score < cutoff(x.job.source)) notice(`Your link scored ${x.score}, below your lowest score, so nothing was written: ${[x.job.title, x.job.company].filter(Boolean).join(' at ')}`, x.job.id);
 
   // Share new scores with your crawler's own web app, through its own import command.
   const back = done.filter(x => x.job.source === 'ai-job-crawler' && x.job.source_id).map(x => ({ id: x.job.source_id, score: x.score, tier: x.tier, verdict: x.verdict, matched: x.matched, missing: x.missing, reason: x.reason }));

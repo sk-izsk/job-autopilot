@@ -8,9 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { basename, dirname, join } from 'node:path';
 import { apifyBalance, availableApifyTokens } from './apify.mjs';
 import { apply, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
-import { aiChoice, aiFor, allSteps, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, jobByLink, keepLink, log, notice, notices, path, ROOT, run, update, usage } from './lib.mjs';
+import { aiChoice, aiFor, allSteps, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, isMyLink, jobByLink, keepLink, log, notice, notices, path, ROOT, run, update, usage } from './lib.mjs';
 import { recent, searched } from './collect.mjs';
-import { allowed, answerPage, jobFiles, LAST, prepare, usOnly } from './prepare.mjs';
+import { allowed, answerPage, jobFiles, LAST, prepare, usOnly, waiting } from './prepare.mjs';
 import { localDay, OUTCOMES, rememberAnswers, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
 export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
@@ -37,11 +37,14 @@ async function modelsFor(name) {
 }
 const allModels = async () => ({ engines: await Promise.all(Object.keys(engines).map(async name => { const has = await installed(name); return { name, installed: has, models: has || name !== 'opencode' ? await modelsFor(name) : [] }; })) });
 const PROFILES = ['engineering', 'support'], SEND = ['ask', 'auto', 'practice'];
+/** Your pasted links that are not done yet: still in the file, not scored, or scored and not written. */
+const myLinks = () => (readIf(join(INBOX, 'links.txt')).match(/https?:\/\/\S+/g) || []).length
+  + [...db.prepare(`SELECT * FROM jobs WHERE status='new'`).all(), ...waiting()].filter(j => isMyLink(j) && (!j.title || config.profiles.includes(j.profile))).length;
 /** Everything the home page and the Settings page show. */
 function settings() {
   const count = (rows, p) => rows.filter(j => j.profile === p).length, fresh = db.prepare(`SELECT profile FROM jobs WHERE status='new'`).all();
   return { limit: config.maxJobs, profiles: config.profiles, minScore: config.minScore, usRemote: config.usRemote !== false, sheetUrl: config.sheetUrl || '', send: process.env.AUTOPILOT_PRACTICE ? 'practice' : config.send, ...aiChoice(), easyBackup: aiChoice().advanced ? null : aiFor('writing').backup, stepNames: STEP_NAMES,
-    ownCutoffs: config.minScoreBySource, recent: recent().length, last: existsSync(join(DATA, 'running')) ? '' : readIf(LAST), waiting: Object.fromEntries(PROFILES.map(p => [p, { fresh: count(fresh, p) }])),
+    ownCutoffs: config.minScoreBySource, recent: recent().length, links: myLinks(), last: existsSync(join(DATA, 'running')) ? '' : readIf(LAST), waiting: Object.fromEntries(PROFILES.map(p => [p, { fresh: count(fresh, p) }])),
     scored: db.prepare(`SELECT profile, score, source, location FROM jobs WHERE status='ranked' AND score IS NOT NULL`).all().map(j => ({ profile: j.profile, score: j.score, own: config.minScoreBySource[j.source] ?? null, us: usOnly(j.location) })) };
 }
 /** Pasted links, separated by commas, semicolons, spaces or new lines. A comma inside a link stays part of it. */
@@ -58,7 +61,7 @@ export function addLinks(links, file = join(INBOX, 'links.txt')) {
   const waiting = new Set((readIf(file).match(/https?:\/\/\S+/g) || []).flatMap(l => URL.canParse(l) ? [canonicalUrl(l)] : [])), fresh = [], known = [];
   for (const link of links) {
     const j = jobByLink(link), url = canonicalUrl(link), name = j ? [j.title, j.company].filter(Boolean).join(' at ') || j.url : link;
-    if (j?.status === 'new') { update(j.id, { source: 'inbox' }); known.push({ id: j.id, text: `Already found: ${name}. It is not scored yet, so it goes first in the next run.` }); }
+    if (j?.status === 'new') { update(j.id, { source: 'inbox', source_id: 'link' }); known.push({ id: j.id, text: `Already found: ${name}. It is not scored yet, so it goes first in the next run.` }); }
     else if (j) known.push({ id: j.id, text: `Already checked: ${name}. ${j.status === 'submitted' ? `You applied${j.applied_at ? ` on ${localDay(j.applied_at)}` : ''}` : j.status === 'ranked' ? `Scored ${j.score}${j.score < (config.minScoreBySource[j.source] ?? config.minScore) ? ', below your lowest score' : ', waiting to be written'}` : `It is ${KNOWN[j.status] || j.status}`}. Nothing was done again.` });
     else if (waiting.has(url)) known.push({ id: null, text: `Already saved for the next run: ${link}` });
     else { waiting.add(url); fresh.push(link); }
@@ -100,7 +103,7 @@ function publicJob(j) {
   return { id: j.id, day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
     status: j.status, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
     formUrl: form?.url, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
-    questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
+    questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, help: f.help, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
 }
 
 function markApplied(j, how) {

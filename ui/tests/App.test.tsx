@@ -386,7 +386,34 @@ describe('job links', () => {
     expect(program.getPosts('/api/link')).toEqual([
       { path: '/api/link', body: { urls: 'https://a.com/1,2 nope' } },
     ])
-    expect(screen.getByText(/1 link saved for the next run. Still in the box/)).toBeVisible()
+    expect(screen.getByText(/1 link saved\. .*Still in the box/)).toBeVisible()
+  })
+})
+
+describe('running only your links', () => {
+  it('shows the button once a link is added, and starts that run', async () => {
+    const program = startFakeProgram()
+    let links = 0
+    program.answer('/api/settings', () => ({ ...SETTINGS, links }))
+    program.answer('/api/link', () => {
+      links = 1
+      return { added: 1, known: [], bad: [] }
+    })
+    program.answer('/api/start', () => ({ notes: [] }))
+    open()
+
+    await screen.findByRole('button', { name: 'Find new jobs' })
+    expect(screen.queryByRole('button', { name: /Run only my links/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Add job links' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Job links' }), {
+      target: { value: 'https://a.com/1' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Add links' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Run only my links (1)' }))
+
+    expect(program.getPosts('/api/start')).toEqual([
+      { path: '/api/start', body: { run: 'links', again: false } },
+    ])
   })
 })
 

@@ -70,6 +70,12 @@ export const hints = styleVariants({
   optional: [hint, { color: color.optional }],
 })
 export const label = style({ display: 'block', marginBottom: 8, fontWeight: 700 })
+export const help = style({
+  marginBottom: 8,
+  color: color.dim,
+  fontSize: text.small,
+  whiteSpace: 'pre-line',
+})
 
 // Stays in view on a long form, so you never look for the button.
 export const action = style({

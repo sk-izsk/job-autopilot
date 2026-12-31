@@ -14,6 +14,7 @@ export type JobStatus =
 export interface Question {
   key: string
   label: string
+  help?: string
   type: string
   required: boolean
   options?: string[] | null
@@ -95,7 +96,7 @@ export interface Overview {
   jobs: Job[]
 }
 
-export type Run = 'full' | 'write' | 'older'
+export type Run = 'full' | 'write' | 'older' | 'links'
 export type SendMode = 'ask' | 'auto' | 'practice'
 export type EngineName = 'claude' | 'codex' | 'gemini' | 'opencode'
 
@@ -123,6 +124,7 @@ export interface Settings {
   stepNames: Record<string, string>
   ownCutoffs?: Record<string, number> | null
   recent: number
+  links?: number
   last?: string
   waiting: Record<string, { fresh: number }>
   scored: { profile: string; score: number; own: number | null; us: boolean }[]

@@ -39,6 +39,22 @@ function scan() {
     return null;
   };
   const near = e => clean(question(e)?.textContent);
+  // The text under a question, such as "Choose one: ..." or a word limit. One line per paragraph or list item.
+  const help = e => {
+    const q = question(e), lines = new Map();
+    let box = q && e.parentElement;
+    while (box && !box.contains(q)) box = box.parentElement;
+    const described = (e.getAttribute('aria-describedby') || '').split(/\s+/).map(i => i && document.getElementById(i));
+    for (const root of [box, ...described].filter(Boolean)) {
+      for (let w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), t; (t = w.nextNode());) {
+        const p = t.parentElement;
+        if (!clean(t.data) || q?.contains(t) || !shown(p) || p.closest('label[for], button, select, textarea, script, style, [role=alert], [role=listbox], [aria-live]')) continue;
+        const line = p.closest('li, p, div') || root;
+        lines.set(line, (lines.get(line) || new Set()).add(t));
+      }
+    }
+    return [...lines.values()].map(ts => clean([...ts].map(t => t.data).join(''))).filter(l => /\p{L}/u.test(l)).join('\n').slice(0, 1500);
+  };
   const isReq = (e, label) => e.required || e.getAttribute('aria-required') === 'true' || /[*✱]\s*$|\(required\)/i.test(label) || /(^|[\s_-])required/i.test(question(e)?.className || '');
   const fields = [], groups = new Set();
   let n = 0;
@@ -82,7 +98,7 @@ function scan() {
     const label = own(e) || near(e) || e.placeholder || e.name || '';
     if (e.tagName === 'SELECT') add(e, 'select', label, { options: [...e.options].filter(o => o.value).map(o => clean(o.textContent)) });
     else if (e.getAttribute('role') === 'combobox' || e.getAttribute('aria-haspopup') === 'listbox') add(e, 'combobox', label);
-    else add(e, e.tagName === 'TEXTAREA' ? 'textarea' : type || 'text', label);
+    else add(e, e.tagName === 'TEXTAREA' ? 'textarea' : type || 'text', label, { help: help(e) });
   }
   return fields;
 }
