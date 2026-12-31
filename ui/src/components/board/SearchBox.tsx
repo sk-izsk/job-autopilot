@@ -1,5 +1,6 @@
 import * as styles from '@components/board/board.css'
 import { useListStore } from '@stores/listStore'
+import { Search } from 'lucide-react'
 import React from 'react'
 
 export const SearchBox: React.FC = () => {
@@ -8,19 +9,7 @@ export const SearchBox: React.FC = () => {
 
   return (
     <label className={styles.search}>
-      <svg
-        aria-hidden="true"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      >
-        <circle cx="9" cy="9" r="6" />
-        <path d="m14 14 4 4" />
-      </svg>
+      <Search />
       <input
         type="search"
         placeholder="Search all days"

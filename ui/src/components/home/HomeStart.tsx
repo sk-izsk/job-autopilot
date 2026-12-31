@@ -8,6 +8,7 @@ import { showToast } from '@stores/toastStore'
 import { box, dim, row } from '@styles/layout.css'
 import { countGoodEnough, countOlder } from '@utils/settings'
 import { plural } from '@utils/text'
+import { History, PenLine, Search } from 'lucide-react'
 import React, { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -51,13 +52,20 @@ export const HomeStart: React.FC<{ settings: Settings }> = ({ settings }) => {
       </p>
       <div className={row}>
         <Button tone="go" onPress={() => start('full')}>
+          <Search />
           Find new jobs
         </Button>
         {good > 0 ? (
-          <Button onPress={() => start('write')}>Write the next batch ({good} waiting)</Button>
+          <Button onPress={() => start('write')}>
+            <PenLine />
+            Write the next batch ({good} waiting)
+          </Button>
         ) : null}
         {older > 0 ? (
-          <Button onPress={() => start('older')}>Score older jobs ({older})</Button>
+          <Button onPress={() => start('older')}>
+            <History />
+            Score older jobs ({older})
+          </Button>
         ) : null}
       </div>
       {problem ? (

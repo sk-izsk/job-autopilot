@@ -11,8 +11,16 @@ import { cx } from '@utils/cn'
 import { formatDay } from '@utils/dates'
 import { getOpenDays, groupJobs, STAGES } from '@utils/jobs'
 import { plural, toWords } from '@utils/text'
+import { CircleCheck, FileCheck, Hand, type LucideIcon, Send } from 'lucide-react'
 import React from 'react'
 import { Link } from 'react-router'
+
+const ICONS: Record<string, LucideIcon> = {
+  'Needs you': Hand,
+  Ready: FileCheck,
+  'On its way': Send,
+  Applied: CircleCheck,
+}
 
 /** Every job, from left to right on its way to being applied to. */
 export const Board: React.FC = () => {
@@ -31,6 +39,7 @@ export const Board: React.FC = () => {
         <DayPicker />
         {complete.length > 0 ? (
           <Link className={cx(button, styles.sendAll)} to={PATHS.all}>
+            <Send />
             Send all complete ({complete.length})
           </Link>
         ) : null}
@@ -39,11 +48,13 @@ export const Board: React.FC = () => {
         <div className={styles.board}>
           {STAGES.map(({ title: stage, groups: titles, empty }) => {
             const here = groups.filter(({ title }) => titles.includes(title))
+            const Icon = ICONS[stage]
             const count = here.reduce((sum, group) => sum + group.jobs.length, 0)
 
             return (
               <section key={stage} className={styles.column} aria-label={stage}>
                 <h3>
+                  <Icon />
                   {stage} <span>{count}</span>
                 </h3>
                 {here.map(({ title, jobs: found }) => (

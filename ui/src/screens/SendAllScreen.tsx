@@ -11,6 +11,7 @@ import { card, dim, pick, row, toggle, warning } from '@styles/layout.css'
 import { cx } from '@utils/cn'
 import { getHost } from '@utils/links'
 import { plural } from '@utils/text'
+import { Send } from 'lucide-react'
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -87,6 +88,7 @@ const SendAll: React.FC = () => {
           </ul>
           <div className={row}>
             <HoldButton tone="go" onConfirm={send}>
+              <Send />
               Hold to send {plural(chosen.length, 'application')}
             </HoldButton>
           </div>

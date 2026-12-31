@@ -31,7 +31,7 @@ export const search = style({
     '&:focus-within, &:has(input:not(:placeholder-shown))': { width: 'min(320px, 100%)' },
   },
 })
-globalStyle(`${search} svg`, { flex: 'none', margin: '12px 14px' })
+globalStyle(`${search} svg`, { flex: 'none', width: 20, height: 20, margin: '12px 14px' })
 globalStyle(`${search} input`, {
   flex: 1,
   width: 0,
@@ -61,10 +61,12 @@ export const column = style({
 })
 globalStyle(`${column} > h3`, {
   display: 'flex',
-  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: 8,
   margin: 0,
-  padding: '8px 8px 8px',
+  padding: 8,
 })
+globalStyle(`${column} > h3 > span`, { marginLeft: 'auto' })
 export const empty = style({ margin: 0, padding: 8, color: color.dim, fontSize: text.small })
 export const groupTitle = style({
   minHeight: 32,
@@ -85,7 +87,7 @@ export const job = style({
   boxShadow: `0 0 0 1px ${color.line}`,
   textDecoration: 'none',
   overflowWrap: 'anywhere',
-  transition: `translate 0.2s ${ease.out}, box-shadow 0.2s`,
+  transition: `translate 0.2s ${ease.out}, box-shadow 0.2s, transform 0.3s ${ease.spring}`,
   ':hover': { translate: '0 -2px', boxShadow: `0 0 0 1px ${color.accent}, ${vars.shadow.low}` },
 })
 // A very long title does not push the other jobs away. The job page has all of it.

@@ -16,6 +16,7 @@ import { useJobAction } from '@hooks/useJobAction'
 import { box, card, dim, row } from '@styles/layout.css'
 import { cx } from '@utils/cn'
 import { getJobActions, getMessage } from '@utils/jobs'
+import { Check, FolderOpen, RotateCcw, SkipForward } from 'lucide-react'
 import React from 'react'
 
 export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
@@ -95,12 +96,28 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
         </div>
         <footer className={cx(row, styles.footer)}>
           {can.documents && !can.applyByHand ? (
-            <Button onPress={() => act('show')}>Show files in Finder</Button>
+            <Button onPress={() => act('show')}>
+              <FolderOpen />
+              Show files in Finder
+            </Button>
           ) : null}
-          {can.applied ? <Button onPress={() => act('applied')}>I already applied</Button> : null}
-          {can.retry ? <Button onPress={() => act('retry')}>Write it again</Button> : null}
+          {can.applied ? (
+            <Button onPress={() => act('applied')}>
+              <Check />
+              I already applied
+            </Button>
+          ) : null}
+          {can.retry ? (
+            <Button onPress={() => act('retry')}>
+              <RotateCcw />
+              Write it again
+            </Button>
+          ) : null}
           {can.skip ? (
-            <HoldButton onConfirm={() => act('skip')}>Hold to skip this job</HoldButton>
+            <HoldButton onConfirm={() => act('skip')}>
+              <SkipForward />
+              Hold to skip this job
+            </HoldButton>
           ) : null}
         </footer>
       </article>

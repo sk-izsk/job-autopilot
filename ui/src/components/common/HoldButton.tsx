@@ -2,6 +2,7 @@ import { button, hold, holdTones, tones } from '@components/common/button.css'
 import { usePress } from '@hooks/usePress'
 import { showToast } from '@stores/toastStore'
 import { cx } from '@utils/cn'
+import { playSound } from '@utils/sounds'
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 const HOLD_TIME = 900
@@ -30,6 +31,7 @@ export const HoldButton: React.FC<HoldButtonProps> = ({
   const lastPress = useRef(0)
   const confirm = useEffectEvent(() => {
     setIsHolding(false)
+    playSound('done')
     void press()
   })
 
@@ -53,6 +55,7 @@ export const HoldButton: React.FC<HoldButtonProps> = ({
   const pressWithoutHolding = () => {
     if (Date.now() - lastPress.current < SECOND_PRESS_TIME) {
       lastPress.current = 0
+      playSound('done')
       void press()
       return
     }

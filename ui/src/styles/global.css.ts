@@ -34,6 +34,11 @@ globalStyle('p', { margin: '8px 0' })
 globalStyle('small', { fontSize: text.small, lineHeight: '16px' })
 globalStyle('a', { color: 'inherit', textUnderlineOffset: 3 })
 globalStyle('button, input, textarea, select', { font: 'inherit', color: 'inherit' })
+globalStyle(':is(button, a):not([aria-label]) > svg, [data-magnet-label] > svg', {
+  // On a phone the words need the room.
+  '@media': { '(max-width: 480px)': { display: 'none' } },
+})
+globalStyle('svg', { flex: 'none', width: 18, height: 18 })
 globalStyle('summary', { cursor: 'pointer' })
 globalStyle('fieldset', { minWidth: 0, margin: 0, padding: 0, border: 0 })
 globalStyle('legend', { padding: 0, fontWeight: 700 })

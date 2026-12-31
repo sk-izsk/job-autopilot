@@ -11,6 +11,7 @@ export const button = style({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
+  gap: 8,
   minHeight: 44,
   padding: '8px 16px',
   overflow: 'hidden',
@@ -38,7 +39,12 @@ export const button = style({
     },
   },
 })
-globalStyle(`${button} [data-magnet-label]`, { transition: `translate 0.3s ${ease.spring}` })
+globalStyle(`${button} [data-magnet-label]`, {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 8,
+  transition: `translate 0.3s ${ease.spring}`,
+})
 
 export const tones = styleVariants({
   plain: {},

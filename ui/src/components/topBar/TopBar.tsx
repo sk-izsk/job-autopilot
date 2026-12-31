@@ -4,6 +4,7 @@ import { NOTICES_ID } from '@components/notices/NoticesDrawer'
 import { FinishButton } from '@components/topBar/FinishButton'
 import { LinkForm } from '@components/topBar/LinkForm'
 import { RunProgress } from '@components/topBar/RunProgress'
+import { SoundButton } from '@components/topBar/SoundButton'
 import { StatusLine } from '@components/topBar/StatusLine'
 import * as styles from '@components/topBar/topBar.css'
 import { useRefresh } from '@hooks/useJobAction'
@@ -14,13 +15,14 @@ import { api } from '@services/api'
 import { showToast } from '@stores/toastStore'
 import { hiddenText, pill, pills } from '@styles/layout.css'
 import { cx } from '@utils/cn'
+import { Bell, ChartColumn, CircleStop, House, Settings, Sheet } from 'lucide-react'
 import React, { useRef } from 'react'
 import { NavLink, useLocation } from 'react-router'
 
 const PAGES = [
-  { path: PATHS.home, title: 'Home' },
-  { path: PATHS.settings, title: 'Settings' },
-  { path: PATHS.usage, title: 'Token use' },
+  { path: PATHS.home, title: 'Home', Icon: House },
+  { path: PATHS.settings, title: 'Settings', Icon: Settings },
+  { path: PATHS.usage, title: 'Token use', Icon: ChartColumn },
 ]
 
 const openSheet = async () => {
@@ -47,8 +49,9 @@ export const TopBar: React.FC = () => {
     <header className={styles.topBar}>
       <h1 className={hiddenText}>Job applications</h1>
       <nav ref={pagesRef} className={pills} aria-label="Pages">
-        {PAGES.map(({ path, title }) => (
+        {PAGES.map(({ path, title, Icon }) => (
           <NavLink key={path} className={pill} to={path} end>
+            <Icon />
             {title}
           </NavLink>
         ))}
@@ -63,18 +66,24 @@ export const TopBar: React.FC = () => {
               await refresh()
             }}
           >
+            <CircleStop />
             Stop sending
           </Button>
         ) : null}
         <LinkForm />
-        <Button onPress={openSheet}>Google Sheet</Button>
+        <Button onPress={openSheet}>
+          <Sheet />
+          Google Sheet
+        </Button>
         <button
           type="button"
           className={cx(button, unread > 0 && styles.unread)}
           popoverTarget={NOTICES_ID}
         >
+          <Bell />
           {unread > 0 ? `Notifications (${unread})` : 'Notifications'}
         </button>
+        <SoundButton />
         <FinishButton />
       </div>
       <StatusLine />

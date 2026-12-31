@@ -1,3 +1,4 @@
+import { button } from '@components/common/button.css'
 import { NARROW_QUERY } from '@styles/media'
 import { vars } from '@styles/theme.css'
 import { globalStyle, style } from '@vanilla-extract/css'
@@ -56,6 +57,11 @@ export const mode = style({
   },
 })
 globalStyle(`${topBar}:has(${mode})`, { '@media': { [NARROW_QUERY]: { paddingTop: 72 } } })
+export const iconOnly = style({ width: 44, padding: 0 })
+// Where the bar would need another row for them, the words are enough.
+globalStyle(`${tools} ${button}:not(${iconOnly}) svg`, {
+  '@media': { '(max-width: 1400px)': { display: 'none' } },
+})
 export const unread = style({ boxShadow: `inset 0 0 0 2px ${color.accent}`, fontWeight: 700 })
 
 export const linkForm = style({ display: 'flex', alignItems: 'start', gap: 8 })

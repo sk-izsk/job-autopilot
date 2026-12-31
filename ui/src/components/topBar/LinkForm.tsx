@@ -9,6 +9,7 @@ import { field } from '@styles/layout.css'
 import { useMutation } from '@tanstack/react-query'
 import { cx } from '@utils/cn'
 import { plural } from '@utils/text'
+import { Plus } from 'lucide-react'
 import React from 'react'
 
 const describe = ({ added, known, bad }: LinkResult) =>
@@ -63,6 +64,7 @@ export const LinkForm: React.FC = () => {
         }}
       />
       <button className={button} disabled={isPending}>
+        <Plus />
         Add
       </button>
     </form>

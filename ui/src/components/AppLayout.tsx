@@ -2,8 +2,10 @@ import * as styles from '@components/appLayout.css'
 import { ErrorBoundary } from '@components/common/ErrorBoundary'
 import { NoticesDrawer } from '@components/notices/NoticesDrawer'
 import { TopBar } from '@components/topBar/TopBar'
+import { useCardTilt } from '@hooks/useCardTilt'
 import { useMagneticButtons } from '@hooks/useMagneticButtons'
 import { usePageChange } from '@hooks/usePageChange'
+import { useTapSound } from '@hooks/useTapSound'
 import { useToastStore } from '@stores/toastStore'
 import type { PropsWithChildren } from 'react'
 import React, { useRef } from 'react'
@@ -16,6 +18,8 @@ export const AppLayout: React.FC<PropsWithChildren> = ({ children }) => {
 
   usePageChange(pathname, mainRef)
   useMagneticButtons()
+  useCardTilt()
+  useTapSound()
 
   return (
     <div className={styles.page}>

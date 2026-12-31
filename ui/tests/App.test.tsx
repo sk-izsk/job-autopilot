@@ -213,6 +213,52 @@ describe('Send all, while you look at it', () => {
   })
 })
 
+describe('sounds', () => {
+  /** Counts the notes, because jsdom cannot play any. */
+  const countNotes = () => {
+    const start = vi.fn()
+    const node = { connect: (next: object) => next }
+
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        currentTime = 0
+        resume = () => Promise.resolve()
+        createOscillator = () => ({ ...node, frequency: {}, start, stop: () => undefined })
+        createGain = () => ({
+          ...node,
+          gain: { setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined },
+        })
+      },
+    )
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      onLine: true,
+      userActivation: { hasBeenActive: true },
+    })
+
+    return start
+  }
+
+  it('are off until you turn them on, and remember that', async () => {
+    startFakeProgram([makeJob()])
+    const start = countNotes()
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'All days' }))
+    expect(start).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Sounds' }))
+    expect(start).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'All days' }))
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('sound')).toBe('on')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sounds' }))
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(localStorage.getItem('sound')).toBe('off')
+  })
+})
+
 describe('typing is never lost', () => {
   it('keeps the text, the field and the cursor while news comes in', async () => {
     const user = useFastClock()

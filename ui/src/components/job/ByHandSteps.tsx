@@ -5,6 +5,7 @@ import { useDraft } from '@hooks/useDraft'
 import { useJobAction } from '@hooks/useJobAction'
 import { box, field, row } from '@styles/layout.css'
 import { getTextDraft } from '@utils/drafts'
+import { Check, FolderOpen } from 'lucide-react'
 import React from 'react'
 
 export const ByHandSteps: React.FC<{ job: Job }> = ({ job }) => {
@@ -23,11 +24,18 @@ export const ByHandSteps: React.FC<{ job: Job }> = ({ job }) => {
           <ExternalLink href={job.formUrl || job.url}>Open the application page</ExternalLink>
         </li>
         <li>
-          Attach your files. <Button onPress={() => act('show')}>Show files in Finder</Button>
+          Attach your files.{' '}
+          <Button onPress={() => act('show')}>
+            <FolderOpen />
+            Show files in Finder
+          </Button>
         </li>
         <li>
           When it is sent, come back and press{' '}
-          <Button onPress={() => act('applied')}>I already applied</Button>
+          <Button onPress={() => act('applied')}>
+            <Check />
+            I already applied
+          </Button>
         </li>
       </ol>
       <p>
