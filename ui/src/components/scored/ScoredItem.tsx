@@ -2,6 +2,7 @@ import type { JobAction, ScoredJob } from '@app-types/api'
 import { Button } from '@components/common/Button'
 import { ExternalLink } from '@components/common/ExternalLink'
 import { HoldButton } from '@components/common/HoldButton'
+import { DeleteButton } from '@components/job/DeleteButton'
 import * as styles from '@components/scored/scored.css'
 import { useJobAction } from '@hooks/useJobAction'
 import { postingQuery, scoredQuery } from '@services/api'
@@ -49,6 +50,7 @@ const Details: React.FC<{ job: ScoredJob }> = ({ job }) => {
           <Ban />
           Hold to skip
         </HoldButton>
+        <DeleteButton job={job} />
       </div>
       {data ? (
         data.description ? (

@@ -60,15 +60,23 @@ export function usage(days = 1) {
     days: db.prepare(`SELECT date(at,'localtime') day, ${sums} FROM usage WHERE ${since} GROUP BY 1 ORDER BY 1 DESC`).all(`-${days} days`) };
 }
 
+// Which job it is, such as gh_jid, jobSeqNo or career_job_req_id. Everything else, such as utm_source, only says where you clicked.
+const JOB_ID = /^(id|jk|pid|poster)$|(^|_)jid$|(job|req|requisition|vacancy|posting|position|opening)[-_]?(id|no|nr|num|number|code|seq_?no)$/i;
+/** The address of a job without what tracks you, so it is fetched clean and the same job is found again. */
 export function canonicalUrl(raw) {
   const u = new URL(raw);
   if (!/^https?:$/.test(u.protocol)) throw new Error('not a web link');
-  // LinkedIn keeps the open job of a search in the address.
+  // A link copied out of LinkedIn or Google can go through a page of theirs first.
+  const behind = /(^|\.)linkedin\.com\/(safety\/go|redir\/redirect)|(^|\.)google\.[a-z.]+\/url$/.test((u.hostname + u.pathname).replace(/\/$/, '')) && (u.searchParams.get('url') || u.searchParams.get('q'));
+  if (behind && /^https?:/i.test(behind) && URL.canParse(behind)) return canonicalUrl(behind);
+  // LinkedIn and Indeed keep the open job of a search in the address.
   const open = /(^|\.)linkedin\.com$/.test(u.hostname) && /^\d+$/.exec(u.searchParams.get('currentJobId') || '')?.[0];
   if (open) return `https://www.linkedin.com/jobs/view/${open}`;
-  const keep = [...u.searchParams].filter(([k]) => /^(gh_jid|id|jobid|job_id|jid|jk|poster)$/i.test(k));
+  const seen = /(^|\.)indeed\.com$/.test(u.hostname) && /^\w+$/.exec(u.searchParams.get('vjk') || '')?.[0];
+  if (seen) return `${u.origin}/viewjob?jk=${seen}`;
+  const keep = [...u.searchParams].filter(([k]) => JOB_ID.test(k));
   u.search = new URLSearchParams(keep).toString();
-  u.hash = '';
+  if (!/^#!?\//.test(u.hash)) u.hash = ''; // on some sites the job itself comes after the #
   if (/lever\.co$|ashbyhq\.com$/.test(u.hostname)) u.pathname = u.pathname.replace(/\/(apply|application)\/?$/, '');
   return u.href.replace(/\/$/, '');
 }

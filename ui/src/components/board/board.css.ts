@@ -113,10 +113,10 @@ export const groupTitle = style({
   fontWeight: 700,
   ':hover': { background: color.card },
 })
+export const slot = style({ position: 'relative', marginBottom: 8 })
 export const job = style({
   position: 'relative',
   display: 'block',
-  marginBottom: 8,
   padding: '12px 16px',
   borderRadius: 14,
   background: color.card,
@@ -145,5 +145,28 @@ export const jobTitle = style({
   fontWeight: 700,
 })
 export const jobNote = style({ display: 'block', marginTop: 4, color: color.dim })
+// In the corner of a card, next to its link and not inside it. Without a mouse it always shows.
+export const bin = style({
+  selectors: {
+    [`${slot} > &`]: {
+      position: 'absolute',
+      right: 6,
+      bottom: 6,
+      width: 32,
+      minHeight: 32,
+      padding: 0,
+      borderRadius: 8,
+      background: color.card,
+      boxShadow: 'none',
+    },
+  },
+  '@media': {
+    '(hover: hover)': {
+      opacity: 0,
+      selectors: { [`${slot}:hover > &, &:focus-visible`]: { opacity: 1 } },
+    },
+  },
+})
+globalStyle(`${slot} ${jobNote}`, { paddingRight: 24 })
 export const score = style({ color: color.text, fontWeight: 700 })
 export const otherDays = style({ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 })

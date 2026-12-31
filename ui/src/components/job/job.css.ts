@@ -84,7 +84,8 @@ globalStyle(`${steps} > li::before`, {
 })
 globalStyle(`${steps} > li:has(button)::before`, { top: 8 })
 export const paste = style({ paddingTop: 16, borderTop: `1px solid ${color.line}` })
-globalStyle(`${paste} input`, { flex: '1 1 200px', width: 'auto' })
+globalStyle(`${paste} textarea`, { overflowWrap: 'anywhere' })
+globalStyle(`${paste} ${row}`, { margin: '12px 0 0' })
 // The resume and the letter side by side. A letter that is only text takes the whole width.
 export const documents = style({ display: 'flex', flexWrap: 'wrap', gap: '16px 40px' })
 globalStyle(`${documents} ${row}`, { margin: 0 })

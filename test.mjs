@@ -79,6 +79,15 @@ after(() => { for (const s of [site, review]) { s?.close(); s?.closeAllConnectio
 test('links are cleaned and duplicates dropped', () => {
   assert.equal(canonicalUrl('https://x.com/jobs/1/?utm_source=a&gh_jid=5#top'), 'https://x.com/jobs/1/?gh_jid=5');
   assert.equal(canonicalUrl('https://jobs.lever.co/a/b/apply'), 'https://jobs.lever.co/a/b');
+  for (const [from, to] of [
+    ['https://jobs.ashbyhq.com/a/b-1?utm_source=linkedinpaid', 'https://jobs.ashbyhq.com/a/b-1'],
+    ['https://x.com/apply?jobSeqNo=M1&utm_source=linkedin&step=1&trackingId=z&refId=y', 'https://x.com/apply?jobSeqNo=M1'],
+    ['https://x.com/careers?ashby_jid=c6&source=&user_id=3', 'https://x.com/careers?ashby_jid=c6'],
+    ['https://x.com/career?career_job_req_id=77&company=C', 'https://x.com/career?career_job_req_id=77'],
+    ['https://x.com/#/jobs/12', 'https://x.com/#/jobs/12'],
+    ['https://ca.indeed.com/jobs?q=dev&vjk=ab12', 'https://ca.indeed.com/viewjob?jk=ab12'],
+    ['https://www.linkedin.com/safety/go/?url=https%3A%2F%2Fx.com%2Fjobs%2F1%3Futm_source%3Dli&trk=q', 'https://x.com/jobs/1'],
+  ]) { assert.equal(canonicalUrl(from), to); assert.equal(canonicalUrl(to), to, 'cleaning twice changes nothing'); }
   assert.throws(() => canonicalUrl('javascript:alert(1)'));
   assert.equal(addJob({ url: 'https://a.com/1', title: 'Dev', company: 'Acme', source: 't' }), true);
   assert.equal(addJob({ url: 'https://a.com/1?utm_source=x', title: 'Other', company: 'B', source: 't' }), false);
@@ -667,6 +676,16 @@ test('whole path: gap question, documents, review page, approve', async () => {
   assert.equal((await post(`/api/jobs/${id}/later`, {})).status, 200); assert.equal((await (await fetch(`${at}/api/jobs`, { headers: { 'x-token': token } })).json()).jobs.find(j => j.id === id).status, 'dismissed', 'the page still shows a job saved for later'); assert.equal((await post(`/api/jobs/${id}/later`, {})).status, 400, 'saving twice does not lose where it was');
   assert.equal((await post(`/api/jobs/${id}/skip`, {})).status, 200); assert.equal(getJob(id).status, 'skipped', 'a saved job can still be skipped, and goes back to where it first was');
   assert.equal((await post(`/api/jobs/${id}/restore`, {})).status, 200); assert.deepEqual([getJob(id).status, getJob(id).message], ['ready', had.message]); assert.equal((await post(`/api/jobs/${id}/restore`, {})).status, 400);
+  // Deleting takes everything, but not while something uses the job. A link that is another job's says which one.
+  const add = (name, status) => { addJob({ url: `https://gone.test/${name}`, title: name, company: 'Gone Co', source: 'inbox', description: 'x' }); const j = db.prepare('SELECT * FROM jobs WHERE title=?').get(name); update(j.id, { status }); return j; };
+  const gone = add('gone', 'skipped'), kept = add('kept', 'ready'), { dir } = jobFiles(gone), bin = mkdtempSync(join(tmpdir(), 'trash-')), PATH = process.env.PATH;
+  writeFileSync(join(bin, 'trash'), '#!/bin/sh\nrm -r "$1"\n', { mode: 0o755 }); mkdirSync(dir, { recursive: true });
+  const clash = await post(`/api/jobs/${kept.id}/link`, { url: `${gone.url}?utm_source=x` }), said = await clash.json();
+  assert.deepEqual([clash.status, said.jobId], [400, gone.id]); assert.match(said.error, /gone at Gone Co \(skipped by you\)/);
+  update(gone.id, { status: 'submitting' }); assert.equal((await post(`/api/jobs/${gone.id}/delete`, {})).status, 400, 'being sent'); update(gone.id, { status: 'skipped' });
+  writeFileSync(join(process.env.AUTOPILOT_DATA, 'running'), ''); assert.equal((await post(`/api/jobs/${gone.id}/delete`, {})).status, 400, 'a run may use it'); rmSync(join(process.env.AUTOPILOT_DATA, 'running'));
+  try { process.env.PATH = `${bin}:${PATH}`; assert.equal((await post(`/api/jobs/${gone.id}/delete`, {})).status, 200); } finally { process.env.PATH = PATH; }
+  assert.equal(getJob(gone.id), undefined); assert.equal(existsSync(dir), false); assert.ok(getJob(kept.id), 'only that one'); db.prepare('DELETE FROM jobs WHERE id=?').run(kept.id);
   // Straight from Scored jobs: skipped, moved back, and applied somewhere else such as LinkedIn.
   addJob({ url: 'https://easy.test/1', title: 'Easy', company: 'Easy Apply Co', source: 'inbox', description: 'x' }); const easy = db.prepare("SELECT id FROM jobs WHERE company='Easy Apply Co'").get().id; update(easy, { score: 40, found_at: '2020-01-01 00:00:00' });
   writeFileSync(join(process.env.AUTOPILOT_DATA, 'running'), ''); assert.equal((await post(`/api/jobs/${easy}/applied`, {})).status, 400, 'a run may still score it'); rmSync(join(process.env.AUTOPILOT_DATA, 'running'));

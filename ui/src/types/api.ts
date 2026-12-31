@@ -240,4 +240,5 @@ export type JobAction =
   | 'later'
   | 'skip'
   | 'restore'
+  | 'delete'
   | 'retry'

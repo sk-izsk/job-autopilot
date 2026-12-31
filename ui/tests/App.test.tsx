@@ -611,6 +611,53 @@ describe('jobs that leave the normal path', () => {
     expect(await within(column).findByRole('link', { name: /Frontend engineer/ })).toBeVisible()
   })
 
+  it('deletes a job from its card, only when held', async () => {
+    useFastClock()
+    const program = startFakeProgram([makeJob(), makeJob({ id: 8, status: 'submitting' })])
+    program.answer('/api/jobs/7/delete', () => {
+      program.overview.jobs = []
+    })
+    open()
+    // The one being sent has no such button.
+    const button = await screen.findByRole('button', { name: 'Hold to delete Frontend engineer' })
+    fireEvent.pointerDown(button, { button: 0 })
+    fireEvent.pointerUp(button)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(program.getPosts('/api/jobs/7/delete')).toHaveLength(0)
+    await hold('Hold to delete Frontend engineer')
+    expect(program.getPosts('/api/jobs/7/delete')).toHaveLength(1)
+    expect(await screen.findByText('Deleted: Frontend engineer')).toBeVisible()
+  })
+
+  it('leads to the other job when a link already belongs to it', async () => {
+    const program = startFakeProgram([
+      makeJob({ status: 'manual', canSubmit: false }),
+      makeJob({ id: 8, title: 'Other job', status: 'skipped' }),
+    ])
+    vi.mocked(fetch).mockImplementation(
+      (
+        (original) => async (path: string, options: RequestInit) =>
+          path === '/api/jobs/7/link'
+            ? Response.json({ error: 'That link belongs to Other job', jobId: 8 }, { status: 400 })
+            : original(path, options)
+      )(
+        vi.mocked(fetch).getMockImplementation() as (
+          path: string,
+          options: RequestInit,
+        ) => Promise<Response>,
+      ) as typeof fetch,
+    )
+    open('#7')
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Link to the application page' }),
+      'https://x.com/1',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Fill this form for me' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Open that job' }))
+    expect(await screen.findByRole('heading', { name: 'Other job' })).toBeVisible()
+    expect(program.overview.jobs).toHaveLength(2)
+  })
+
   it('keeps skipped jobs in a column of their own', async () => {
     useFastClock()
     const program = startFakeProgram([makeJob()])

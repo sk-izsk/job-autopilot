@@ -67,15 +67,18 @@ export const ByHandSteps: React.FC<{ job: Job }> = ({ job }) => {
             Does that page lead to a form, for example "Apply without an account"? Paste its address
             and I will fill it in:
           </p>
-          <div className={row}>
-            <input
+          <div className={styles.lineUp}>
+            <textarea
               className={field}
-              type="url"
+              rows={3}
+              spellCheck={false}
               placeholder="https://..."
               aria-label="Link to the application page"
               value={link}
               onChange={(event) => setLink(event.target.value)}
             />
+          </div>
+          <div className={row}>
             <Button onPress={() => act('link', { url: link })}>Fill this form for me</Button>
           </div>
         </div>

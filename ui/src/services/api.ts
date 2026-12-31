@@ -17,10 +17,13 @@ import { queryOptions } from '@tanstack/react-query'
 /** The program answered, but said no. Without a code the program is gone. */
 export class ApiError extends Error {
   code: number
+  /** The other job that is in the way. */
+  jobId?: number
 
-  constructor(message: string, code: number) {
+  constructor(message: string, code: number, jobId?: number) {
     super(message)
     this.code = code
+    this.jobId = jobId
   }
 }
 
@@ -33,7 +36,7 @@ const request = async <Result>(path: string, body?: object): Promise<Result> => 
   const data = await response.json()
 
   if (!response.ok) {
-    throw new ApiError(data.error, response.status)
+    throw new ApiError(data.error, response.status, data.jobId)
   }
 
   return data
@@ -54,7 +57,7 @@ export const api = {
   stopSending: () => request('/api/auto-off', {}),
   readNotices: () => request('/api/notices', {}),
   clearNotices: () => request('/api/notices', { clear: true }),
-  keepNotice: (text: string) => request('/api/notices', { text }),
+  keepNotice: (text: string, jobId?: number) => request('/api/notices', { text, jobId }),
   useApify: (on: boolean) => request('/api/use-apify', { on }),
   useApifyToken: (token: number) => request('/api/apify-token', { token }),
   openSheet: () => request<{ again: boolean }>('/api/sheet', {}),

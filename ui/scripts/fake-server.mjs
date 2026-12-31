@@ -17,7 +17,7 @@ process.env.AUTOPILOT_HEADLESS = '1'
 delete process.env.AUTOPILOT_PRACTICE
 
 mkdirSync(join(data, 'bin'))
-for (const name of ['open', 'pbcopy']) {
+for (const name of ['open', 'pbcopy', 'trash']) {
   writeFileSync(join(data, 'bin', name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n`)
   chmodSync(join(data, 'bin', name), 0o755)
 }

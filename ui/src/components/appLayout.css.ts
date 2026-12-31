@@ -26,3 +26,9 @@ export const toast = style({
   animation: `${pop} 0.3s ${vars.ease.spring}`,
   ':empty': { display: 'none' },
 })
+export const toastLink = style({
+  display: 'block',
+  marginTop: 8,
+  color: 'inherit',
+  fontWeight: 700,
+})

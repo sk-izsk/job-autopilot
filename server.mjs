@@ -68,7 +68,7 @@ export function addLinks(links, file = join(INBOX, 'links.txt')) {
     if (j?.status === 'new') { update(j.id, { source: 'inbox', source_id: 'link' }); known.push({ id: j.id, text: `Already found: ${name}. It is not scored yet, so it goes first in the next run.` }); }
     else if (j) known.push({ id: j.id, text: `Already checked: ${name}. ${j.status === 'submitted' ? `You applied${j.applied_at ? ` on ${localDay(j.applied_at)}` : ''}` : j.status === 'ranked' ? `Scored ${j.score}${j.score < (config.minScoreBySource[j.source] ?? config.minScore) ? ', below your lowest score. You can still choose it under Scored jobs' : ', waiting to be written'}` : `It is ${KNOWN[j.status] || j.status}`}. Nothing was done again.` });
     else if (waiting.has(url)) known.push({ id: null, text: `Already saved for the next run: ${link}` });
-    else { waiting.add(url); fresh.push(link); }
+    else { waiting.add(url); fresh.push(url); }
   }
   if (fresh.length) { mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, fresh.map(l => `${l}\n`).join('')); }
   for (const k of known) notice(k.text, k.id);
@@ -351,10 +351,13 @@ const actions = {
   link(j, { url }) {
     const to = new URL(String(url || '').trim());
     if (to.protocol !== 'https:') throw new Error('Paste a link that starts with https://');
+    for (const k of [...to.searchParams.keys()]) if (/^utm_|^(gclid|fbclid|msclkid)$/i.test(k)) to.searchParams.delete(k); // the rest may be a step of the form
     if (isManualSite(to.href)) throw new Error('LinkedIn and Indeed do not let me fill their forms. Paste the link to the employer\'s own page.');
     if (!['ready', 'manual', 'failed'].includes(j.status)) throw new Error('Cannot change this one now');
-    if (db.prepare('SELECT 1 FROM jobs WHERE url=? AND id<>?').get(to.href, j.id)) throw new Error('That link belongs to another job in your list');
+    const other = db.prepare('SELECT * FROM jobs WHERE url=? AND id<>?').get(to.href, j.id);
+    if (other) throw Object.assign(new Error(`That link belongs to another job in your list: ${[other.title, other.company].filter(Boolean).join(' at ') || other.url} (${KNOWN[other.status] || (other.status === 'submitted' ? 'applied' : 'under Scored jobs')})`), { jobId: other.id });
     keepLink(j.url, j.id);
+    keepLink(to.href, j.id); // so pasting it again finds this job, also when it had more in its address
     update(j.id, { url: to.href, form: null, status: 'preparing', message: 'Reading the form' });
     write(j);
   },
@@ -362,6 +365,15 @@ const actions = {
     if (!['failed', 'ready', 'dismissed', 'skipped'].includes(j.status)) throw new Error('Cannot redo this one now');
     update(j.id, { status: 'preparing', message: 'Trying again', form: null });
     write(j);
+  },
+  /** Everything about the job goes, so a search can find it again as new. Its documents go to the Trash. */
+  async delete(j) {
+    if (['preparing', 'approved', 'submitting', 'your_turn'].includes(j.status) || j.email_status === 'sending' || looking.has(j.id)) throw new Error('This job is being worked on right now. Delete it when that is done.');
+    if (existsSync(join(DATA, 'running'))) throw new Error('A run is going on and may be using this job. Delete it after the run.');
+    const { dir } = jobFiles(j);
+    if (existsSync(dir)) await run('trash', [dir]);
+    for (const sql of ['DELETE FROM links WHERE job_id=?', 'DELETE FROM notices WHERE job_id=?', 'DELETE FROM jobs WHERE id=?']) db.prepare(sql).run(j.id);
+    if (j.applied_at) writeSheet();
   },
   async show(j, { file }) { await run('open', [Object.hasOwn(FILES, file || '') ? jobFiles(j)[file] : jobFiles(j).dir]); }, // the page never loads a PDF: some browsers download it
 };
@@ -443,7 +455,7 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
         return send(200, { token: body.token });
       }
       if (url.pathname === '/api/notices') {
-        if (body.clear) db.exec('DELETE FROM notices'); else if (body.text) notice(body.text); else db.exec('UPDATE notices SET seen=1');
+        if (body.clear) db.exec('DELETE FROM notices'); else if (body.text) notice(body.text, Number.isInteger(body.jobId) ? body.jobId : null); else db.exec('UPDATE notices SET seen=1');
         return send(200, { notices: notices() });
       }
       if (url.pathname === '/api/auto-off') { auto = null; return send(200, { ok: true }); }
@@ -458,8 +470,9 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       const job = m && getJob(Number(m[1]));
       if (!job || !Object.hasOwn(actions, m[2])) return send(404, { error: 'not found' });
       await actions[m[2]](job, body);
-      send(200, publicJob(getJob(job.id)));
-    } catch (e) { send(400, { error: e.message }); }
+      const now = getJob(job.id);
+      send(200, now ? publicJob(now) : { ok: true }); // it may just have been deleted
+    } catch (e) { send(400, { error: e.message, jobId: e.jobId }); }
   });
   // A crash mid-submit leaves the outcome unknown, so never send those again by themselves.
   db.prepare(`UPDATE jobs SET status='unconfirmed', message='Interrupted while sending. Check your email before trying again.' WHERE status IN ('submitting','your_turn')`).run();

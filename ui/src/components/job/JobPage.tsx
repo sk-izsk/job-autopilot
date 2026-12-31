@@ -3,6 +3,7 @@ import { Button } from '@components/common/Button'
 import { ExternalLink } from '@components/common/ExternalLink'
 import { HoldButton } from '@components/common/HoldButton'
 import { ByHandSteps } from '@components/job/ByHandSteps'
+import { DeleteButton } from '@components/job/DeleteButton'
 import { DescriptionForm } from '@components/job/DescriptionForm'
 import { Documents } from '@components/job/Documents'
 import { FitSummary } from '@components/job/FitSummary'
@@ -160,6 +161,9 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
               <Ban />
               Hold to skip
             </HoldButton>
+          ) : null}
+          {can.delete ? (
+            <DeleteButton job={job} onDeleted={() => void navigate(PATHS.home)} />
           ) : null}
         </footer>
       </article>

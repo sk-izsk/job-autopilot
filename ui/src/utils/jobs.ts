@@ -160,6 +160,7 @@ export const getJobActions = (job: Job) => {
     applied: !isMoving && !is('submitted'),
     later: !isMoving && !is('submitted', 'dismissed'),
     skip: !isMoving && !is('submitted', 'skipped'),
+    delete: !isMoving && !is('your_turn') && emailStatus !== 'sending',
     restore: is('dismissed', 'skipped') && Boolean(job.canRestore),
     retry: is('failed', 'ready', 'dismissed', 'skipped'),
   }

@@ -38,7 +38,11 @@ const LinkForm: React.FC = () => {
       // With links left to correct, the window stays and says so itself.
       if (result.bad.length === 0) {
         closeModal()
-        showToast(describe(result), false)
+        showToast(
+          describe(result),
+          false,
+          result.known.length === 1 ? (result.known[0].id ?? undefined) : undefined,
+        )
       }
 
       void refresh()
