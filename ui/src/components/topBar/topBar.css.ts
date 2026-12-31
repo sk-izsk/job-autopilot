@@ -58,23 +58,13 @@ export const mode = style({
 })
 globalStyle(`${topBar}:has(${mode})`, { '@media': { [NARROW_QUERY]: { paddingTop: 72 } } })
 export const iconOnly = style({ width: 44, padding: 0 })
+// A phone has no keys to press.
+export const keys = style({ '@media': { '(max-width: 480px)': { display: 'none' } } })
 // Where the bar would need another row for them, the words are enough.
 globalStyle(`${tools} ${button}:not(${iconOnly}) svg`, {
   '@media': { '(max-width: 1400px)': { display: 'none' } },
 })
 export const unread = style({ boxShadow: `inset 0 0 0 2px ${color.accent}`, fontWeight: 700 })
-
-export const linkForm = style({ display: 'flex', alignItems: 'start', gap: 8 })
-export const linkField = style({
-  width: 160,
-  maxHeight: 160,
-  borderRadius: radius.card,
-  fieldSizing: 'content',
-  overflowWrap: 'anywhere',
-  transition: `width 0.36s ${vars.ease.out}`,
-  selectors: { '&:focus, &:not(:placeholder-shown)': { width: 'min(340px, 60vw)' } },
-})
-globalStyle(`textarea${linkField}`, { minHeight: 44, resize: 'none' })
 
 export const work = style({ flexBasis: '100%', display: 'grid', gap: 4 })
 export const workText = style({

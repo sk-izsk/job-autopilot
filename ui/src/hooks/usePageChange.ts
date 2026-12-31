@@ -5,9 +5,14 @@ export const getCardId = (path: string) => `card ${path}`
 
 /**
  * A new page starts at its top, with the focus on it for the keyboard and screen readers.
+ * `focusId` is what a shortcut wants to have the focus instead.
  * Home is where you come back to for the next job, so it opens where you left it.
  */
-export const usePageChange = (path: string, mainRef: RefObject<HTMLElement | null>) => {
+export const usePageChange = (
+  path: string,
+  focusId: string | undefined,
+  mainRef: RefObject<HTMLElement | null>,
+) => {
   const last = useRef(path)
   const homeScroll = useRef(0)
 
@@ -16,10 +21,10 @@ export const usePageChange = (path: string, mainRef: RefObject<HTMLElement | nul
     last.current = path
 
     if (from !== path) {
-      const card = path === PATHS.home ? document.getElementById(getCardId(from)) : null
+      const target = document.getElementById(focusId ?? getCardId(from))
 
       window.scrollTo(0, path === PATHS.home ? homeScroll.current : 0)
-      ;(card ?? mainRef.current)?.focus({ preventScroll: true })
+      ;(target ?? mainRef.current)?.focus({ preventScroll: true })
     }
 
     if (path !== PATHS.home) {
@@ -33,5 +38,5 @@ export const usePageChange = (path: string, mainRef: RefObject<HTMLElement | nul
     window.addEventListener('scroll', remember, { passive: true })
 
     return () => window.removeEventListener('scroll', remember)
-  }, [path, mainRef])
+  }, [path, focusId, mainRef])
 }

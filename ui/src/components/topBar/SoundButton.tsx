@@ -15,7 +15,7 @@ export const SoundButton: React.FC = () => {
       className={cx(button, styles.iconOnly)}
       aria-label="Sounds"
       aria-pressed={isOn}
-      title={isOn ? 'Sounds are on' : 'Sounds are off'}
+      title={isOn ? 'Sounds are on (M)' : 'Sounds are off (M)'}
       onClick={toggle}
     >
       <Icon />
