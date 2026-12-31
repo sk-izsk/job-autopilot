@@ -127,9 +127,12 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({ settings, engines })
       <ApifyCard />
       <SettingsCard
         title="Google Sheet"
-        note="The Google Sheet button copies your applications and opens this sheet, so you only paste"
+        note="Optional. Without this, the Google Sheet button opens a new, empty sheet each time"
       >
-        <Option title="Link to your sheet" note="Leave empty to start a new sheet each time">
+        <Option
+          title="Always open this sheet"
+          note="Open the sheet you keep your applications in, copy its address from the top of the browser, and paste it here"
+        >
           <input
             ref={sheetRef}
             className={field}

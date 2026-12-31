@@ -14,6 +14,7 @@ export const JobCard: React.FC<{ job: Job }> = ({ job: { id, title, company, sco
       id={getCardId(path)}
       className={styles.job}
       to={path}
+      data-tilt
       onClick={({ currentTarget }) => setOrigin(currentTarget)}
     >
       <span className={styles.jobTitle}>{title}</span>

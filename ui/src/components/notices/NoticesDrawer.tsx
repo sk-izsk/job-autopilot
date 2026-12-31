@@ -10,6 +10,7 @@ import { api } from '@services/api'
 import { dim } from '@styles/layout.css'
 import { cx } from '@utils/cn'
 import { formatNoticeTime } from '@utils/dates'
+import { Trash2, X } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -54,10 +55,12 @@ export const NoticesDrawer: React.FC = () => {
               await refresh()
             }}
           >
+            <Trash2 />
             Hold to clear all
           </HoldButton>
         ) : null}
         <button type="button" className={button} popoverTarget={NOTICES_ID}>
+          <X />
           Close
         </button>
       </div>

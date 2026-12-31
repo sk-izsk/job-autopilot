@@ -8,6 +8,7 @@ import { dim, row } from '@styles/layout.css'
 import { readAnswers } from '@utils/drafts'
 import { getJobActions } from '@utils/jobs'
 import { getHost } from '@utils/links'
+import { AppWindow, Send } from 'lucide-react'
 import React from 'react'
 
 const getNextStep = ({ youSubmit, captcha, formUrl }: Job) =>
@@ -35,6 +36,7 @@ export const SubmitForm: React.FC<{ job: Job }> = ({ job }) => {
       {can.approve ? (
         <div className={styles.action}>
           <Button tone="go" onPress={() => act('approve', { answers: readAnswers(job) })}>
+            {job.youSubmit ? <AppWindow /> : <Send />}
             {job.youSubmit ? 'Open it filled in' : 'Approve and submit'}
           </Button>
           <span className={dim}>{getNextStep(job)}</span>
@@ -52,6 +54,7 @@ export const SubmitForm: React.FC<{ job: Job }> = ({ job }) => {
         <div className={row}>
           {can.reopen ? (
             <Button tone="go" onPress={() => act('reopen', { answers: readAnswers(job) })}>
+              <AppWindow />
               Open it filled in
             </Button>
           ) : null}

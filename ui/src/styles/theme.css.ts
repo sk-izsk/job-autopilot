@@ -28,8 +28,8 @@ export const vars = createGlobalTheme(':root', {
   text: { title: '40px', head: '20px', body: '16px', small: '13px' },
   radius: { card: '20px', field: '12px', pill: '999px' },
   shadow: {
-    low: 'light-dark(0 1px 2px #5a36001a, 0 1px 2px #0006)',
-    high: 'light-dark(0 16px 48px #5a360033, 0 16px 48px #000a)',
+    low: '0 1px 2px light-dark(#5a36001a, #0006)',
+    high: '0 16px 48px light-dark(#5a360033, #000a)',
   },
   ease: {
     out: 'cubic-bezier(0.2, 0.8, 0.2, 1)',

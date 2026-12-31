@@ -185,6 +185,7 @@ export const pill = style({
   position: 'relative',
   display: 'inline-flex',
   alignItems: 'center',
+  gap: 8,
   minHeight: 40,
   padding: '8px 16px',
   border: 0,

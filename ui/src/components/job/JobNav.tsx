@@ -6,6 +6,7 @@ import { getJobPath, PATHS } from '@routes/paths'
 import { useListStore } from '@stores/listStore'
 import { getBoardOrder } from '@utils/jobs'
 import { toWords } from '@utils/text'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
 import React from 'react'
 import { Link } from 'react-router'
 
@@ -20,11 +21,13 @@ export const JobNav: React.FC<{ jobId: number }> = ({ jobId }) => {
   return (
     <nav className={styles.nav} aria-label="Between jobs">
       <Link className={button} to={PATHS.home}>
+        <ArrowLeft />
         All jobs
       </Link>
       {next ? (
         <Link className={button} to={getJobPath(next.id)}>
           Next: {next.company}
+          <ArrowRight />
         </Link>
       ) : null}
     </nav>
