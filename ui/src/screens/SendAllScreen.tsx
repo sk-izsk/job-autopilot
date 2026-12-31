@@ -3,7 +3,7 @@ import { Button } from '@components/common/Button'
 import { button } from '@components/common/button.css'
 import * as styles from '@components/job/sendAll.css'
 import { useRefresh } from '@hooks/useJobAction'
-import { useCompleteJobs } from '@hooks/useOverview'
+import { useCompleteJobs, useOverview } from '@hooks/useOverview'
 import { getJobPath, PATHS } from '@routes/paths'
 import { api } from '@services/api'
 import { showToast } from '@stores/toastStore'
@@ -13,16 +13,19 @@ import { plural } from '@utils/text'
 import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
-// A tick is for the agreements you saw. When they change, the job starts unticked again.
+// A tick is for the agreements you saw. When they change, the job is unticked again.
 const getTickName = ({ id, agreements }: Job) => [id, ...agreements].join('|')
 
-const SendAllScreen: React.FC = () => {
+const SendAll: React.FC = () => {
   const jobs = useCompleteJobs()
   const navigate = useNavigate()
   const refresh = useRefresh()
-  const [ticks, setTicks] = useState<Record<string, boolean>>({})
-  // Nobody agrees to something for you.
-  const isTicked = (job: Job) => ticks[getTickName(job)] ?? job.agreements.length === 0
+  // Nobody agrees to something for you. A job that gets ready while you look also starts unticked,
+  // or it could be sent without you ever seeing it.
+  const [ticks, setTicks] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(jobs.map((job) => [getTickName(job), job.agreements.length === 0])),
+  )
+  const isTicked = (job: Job) => ticks[getTickName(job)] ?? false
   const chosen = jobs.filter(isTicked)
 
   const send = async () => {
@@ -89,6 +92,12 @@ const SendAllScreen: React.FC = () => {
       )}
     </section>
   )
+}
+
+const SendAllScreen: React.FC = () => {
+  const { overview } = useOverview()
+
+  return overview ? <SendAll /> : null
 }
 
 export default SendAllScreen

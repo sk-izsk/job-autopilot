@@ -142,6 +142,24 @@ describe('Send all', () => {
   })
 })
 
+describe('Send all, while you look at it', () => {
+  it('does not tick a job that gets ready later', async () => {
+    const user = useFastClock()
+    const first = makeJob({ complete: true })
+    const program = startFakeProgram([first])
+    program.answer('/api/send-all', () => ({ sending: 1, failed: [] }))
+    open('#all')
+
+    await screen.findByRole('checkbox', { name: /Otter/ })
+    program.overview.jobs = [first, makeJob({ id: 8, company: 'Late Co', complete: true })]
+    await waitForNews()
+    expect(await screen.findByRole('checkbox', { name: /Late Co/ })).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Send 1 application' }))
+
+    expect(program.getPosts('/api/send-all')[0].body).toEqual({ ids: [7] })
+  })
+})
+
 describe('typing is never lost', () => {
   it('keeps the text, the field and the cursor while news comes in', async () => {
     const user = useFastClock()
