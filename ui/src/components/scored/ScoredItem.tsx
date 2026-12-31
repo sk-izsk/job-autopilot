@@ -5,7 +5,7 @@ import { postingQuery } from '@services/api'
 import { dim } from '@styles/layout.css'
 import { useQuery } from '@tanstack/react-query'
 import { joinParts } from '@utils/text'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Link2 } from 'lucide-react'
 import React, { useState } from 'react'
 
 const getMark = ({ quick, score, lowest }: ScoredJob) =>
@@ -74,6 +74,12 @@ export const ScoredItem: React.FC<ScoredItemProps> = ({ job, isChosen, onChoose 
           <span className={styles.score}>{job.score}</span>
           <span>
             <strong>{job.title}</strong>
+            {job.mine ? (
+              <span className={styles.tag}>
+                <Link2 />
+                Added by you
+              </span>
+            ) : null}
             <small>{joinParts(job.company, job.location, getMark(job))}</small>
             {job.reason ? <small>{job.reason}</small> : null}
           </span>

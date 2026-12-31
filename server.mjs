@@ -56,7 +56,7 @@ export function splitLinks(text) {
   }
   return { links: [...links], bad };
 }
-const KNOWN = { ready: 'ready to review', manual: 'written, waiting for you to apply', needs_you: 'waiting for your answer', needs_jd: 'waiting for its job description', approved: 'being sent', submitting: 'being sent', your_turn: 'open in a browser window', preparing: 'being written', unconfirmed: 'sent, but not confirmed', failed: 'stopped by a problem', dismissed: 'skipped by you' };
+const KNOWN = { ready: 'ready to review', manual: 'written, waiting for you to apply', needs_you: 'waiting for your answer', needs_jd: 'waiting for its job description', approved: 'being sent', submitting: 'being sent', your_turn: 'open in a browser window', preparing: 'being written', unconfirmed: 'sent, but not confirmed', failed: 'stopped by a problem', dismissed: 'saved for later' };
 /** Pasted links that are new go to the next run. For a job it already knows, it only says what happened to it. */
 export function addLinks(links, file = join(INBOX, 'links.txt')) {
   const waiting = new Set((readIf(file).match(/https?:\/\/\S+/g) || []).flatMap(l => URL.canParse(l) ? [canonicalUrl(l)] : [])), fresh = [], known = [];
@@ -102,7 +102,7 @@ function publicJob(j) {
   const prep = j.prep ? JSON.parse(j.prep) : null, form = j.form ? JSON.parse(j.form) : null;
   const { answers, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
   return { id: j.id, day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
-    status: j.status, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
+    status: j.status, canRestore: !!j.saved_from, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
     formUrl: form?.url, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
     questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, help: f.help, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
 }
@@ -183,8 +183,8 @@ function cancel() {
 
 const isScored = j => j.score !== null && ['ranked', 'new'].includes(j.status);
 /** Every job with a score that was not written, best first. "quick" ones only had the first look. */
-const scoredJobs = () => db.prepare(`SELECT id, url, title, company, location, posted, source, score, tier, reason, status, coalesce(scored_at, found_at) at FROM jobs WHERE status IN ('ranked','new') AND score IS NOT NULL ORDER BY score DESC, id DESC`).all()
-  .map(({ at, status, ...j }) => ({ ...j, day: localDay(`${at.replace(' ', 'T')}Z`), quick: status === 'new', lowest: cutoff(j.source) }));
+const scoredJobs = () => db.prepare(`SELECT id, url, title, company, location, posted, source, source_id, score, tier, reason, status, coalesce(scored_at, found_at) at FROM jobs WHERE status IN ('ranked','new') AND score IS NOT NULL ORDER BY score DESC, id DESC`).all()
+  .map(({ at, status, source_id, ...j }) => ({ ...j, mine: isMyLink({ ...j, source_id }), day: localDay(`${at.replace(' ', 'T')}Z`), quick: status === 'new', lowest: cutoff(j.source) }));
 let writing = Promise.resolve();
 /** Writes the jobs you chose under Scored jobs, whatever their score. */
 export function writeChosen(ids) {
@@ -275,7 +275,7 @@ const actions = {
   answer(j, { text, trapOk, remember }) {
     const prep = JSON.parse(j.prep || '{}');
     if (j.status !== 'needs_you' && !(j.status === 'ready' && prep.gap_questions?.length)) throw new Error('Nothing to answer');
-    if (prep.trap && !prep.gap_questions.length && !trapOk) throw new Error('Choose continue or skip');
+    if (prep.trap && !prep.gap_questions.length && !trapOk) throw new Error('Choose continue or save it for later');
     const said = `${prep.gap_questions.map(q => `Q: ${q}`).join('\n')}\nUser: ${String(text || 'skip').slice(0, 9000)}`;
     if (remember && prep.gap_questions.length) appendFileSync(join(DATA, 'gap-answers.md'), `\n${said}\n`);
     update(j.id, { gap_answers: `${j.gap_answers}\n${trapOk ? '[TRAP OK]' : ''}\n${prep.gap_questions.length ? said : ''}`, status: 'preparing', message: 'Writing the documents' });
@@ -307,7 +307,15 @@ const actions = {
     if (!j.applied_at || !OUTCOMES.includes(value)) throw new Error('Cannot set that');
     update(j.id, { outcome: value }); writeSheet();
   },
-  skip(j) { update(j.id, { status: 'dismissed' }); },
+  skip(j) {
+    if (['dismissed', 'preparing', 'approved', 'submitting', 'submitted'].includes(j.status)) throw new Error('Cannot save this one for later now');
+    // Its window may be closed by the time it comes back, and it may have been sent there.
+    update(j.id, { status: 'dismissed', message: 'You saved this one for later.', saved_from: JSON.stringify({ status: j.status === 'your_turn' ? 'unconfirmed' : j.status, message: j.message }) });
+  },
+  restore(j) {
+    if (j.status !== 'dismissed' || !j.saved_from) throw new Error('Cannot move this one back');
+    update(j.id, { ...JSON.parse(j.saved_from), saved_from: null });
+  },
   /** You found the real application page of a job I could not fill. */
   link(j, { url }) {
     const to = new URL(String(url || '').trim());
@@ -320,7 +328,7 @@ const actions = {
     write(j);
   },
   retry(j) {
-    if (!['failed', 'ready'].includes(j.status)) throw new Error('Cannot redo this one now');
+    if (!['failed', 'ready', 'dismissed'].includes(j.status)) throw new Error('Cannot redo this one now');
     update(j.id, { status: 'preparing', message: 'Trying again', form: null });
     write(j);
   },
@@ -349,7 +357,7 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
         practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), cancelling: existsSync(join(DATA, 'running')) && runCancelled(), progress: progressNow(), notices: notices(),
-        jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked','dismissed') ORDER BY score DESC`).all().map(publicJob) });
+        jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
       if (req.method === 'GET' && url.pathname === '/api/settings') return send(200, settings());
       if (req.method === 'GET' && url.pathname === '/api/scored') return send(200, { jobs: scoredJobs() });

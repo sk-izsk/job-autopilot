@@ -2,7 +2,7 @@ import App from '@/App'
 import type { ScoredJob } from '@app-types/api'
 import { useDraftStore } from '@stores/draftStore'
 import { makeJob, makeQuestion, SETTINGS, startFakeProgram } from '@tests/fakeProgram'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getToday } from '@utils/dates'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -155,7 +155,7 @@ describe('hold to confirm', () => {
     const user = useFastClock()
     const program = startFakeProgram([makeJob()])
     open('#7')
-    const button = await screen.findByRole('button', { name: 'Hold to skip this job' })
+    const button = await screen.findByRole('button', { name: 'Hold to save for later' })
 
     return { user, button, getSkips: () => program.getPosts('/api/jobs/7/skip').length }
   }
@@ -430,6 +430,7 @@ describe('scored jobs', () => {
     reason: 'Asks for Rust',
     quick: false,
     lowest: 65,
+    mine: false,
     ...part,
   })
 
@@ -438,7 +439,7 @@ describe('scored jobs', () => {
     program.answer('/api/scored', () => ({
       jobs: [
         scored({}),
-        scored({ id: 2, company: 'Quick Co', quick: true }),
+        scored({ id: 2, company: 'Quick Co', quick: true, mine: true }),
         scored({ id: 3, company: 'Old Co', day: '2020-01-01' }),
       ],
     }))
@@ -449,6 +450,7 @@ describe('scored jobs', () => {
     expect(await screen.findByText(/Below your lowest score \(65\)/)).toBeVisible()
     expect(screen.getByText(/Only a quick look/)).toBeVisible()
     expect(screen.queryByText(/Old Co/)).toBeNull()
+    expect(screen.getAllByText('Added by you')).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /^Write/ })).toBeNull()
 
     await userEvent.click(screen.getByText(/Near Miss/))
@@ -522,7 +524,82 @@ describe('dragging on the board', () => {
     await userEvent.keyboard('{ArrowLeft}{ArrowRight}')
     expect(getColumns()).toEqual(['Needs you', 'Applied', 'Ready', 'On its way'])
     expect(grip).toHaveFocus()
-    expect(JSON.parse(localStorage.getItem('columns') ?? '')).toEqual(getColumns())
+    expect(JSON.parse(localStorage.getItem('columns') ?? '')).toEqual([
+      ...getColumns(),
+      'Saved for later',
+    ])
+  })
+})
+
+describe('jobs that leave the normal path', () => {
+  it('shows the Saved for later column only when it has jobs, and does not count them', async () => {
+    const program = startFakeProgram([makeJob()])
+    open()
+    await screen.findByRole('region', { name: 'Ready' })
+    expect(screen.queryByRole('region', { name: 'Saved for later' })).toBeNull()
+    cleanup()
+
+    program.overview.jobs = [makeJob(), makeJob({ id: 8, title: 'Old one', status: 'dismissed' })]
+    open()
+    const column = await screen.findByRole('region', { name: 'Saved for later' })
+    expect(within(column).getByRole('link', { name: /Old one/ })).toBeVisible()
+    expect(screen.getByText('0 of 1 applied')).toBeVisible()
+  })
+
+  it('goes back to the board after saving for later', async () => {
+    useFastClock()
+    const program = startFakeProgram([makeJob()])
+    program.answer('/api/jobs/7/skip', () => {
+      program.overview.jobs = [makeJob({ status: 'dismissed' })]
+    })
+    open('#7')
+    await screen.findByRole('button', { name: 'Hold to save for later' })
+    await hold('Hold to save for later')
+
+    expect(await screen.findByRole('region', { name: 'Saved for later' })).toBeVisible()
+  })
+
+  it('moves a saved job back only when the program knows where it was', async () => {
+    const program = startFakeProgram([makeJob({ status: 'dismissed', canRestore: true })])
+    program.answer('/api/jobs/7/restore', () => {
+      program.overview.jobs = [makeJob()]
+    })
+    open('#7')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Move back' }))
+    expect(await screen.findByRole('button', { name: 'Approve and submit' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Move back' })).toBeNull()
+  })
+
+  it('offers the written email when the employer takes no form', async () => {
+    startFakeProgram([
+      makeJob({
+        canSubmit: false,
+        email_to: 'work@example.com',
+        email_subject: 'Work',
+        email_body: 'Hi',
+      }),
+    ])
+    open('#7')
+
+    expect(await screen.findByRole('region', { name: 'Apply by email' })).toHaveTextContent(
+      'work@example.com',
+    )
+    expect(screen.getByRole('button', { name: 'Send email with resume' })).toBeVisible()
+  })
+
+  it('lets you copy the answers after a site refused the window', async () => {
+    startFakeProgram([
+      makeJob({
+        status: 'your_turn',
+        message: 'The site refused this window, so it did not take your application.',
+        questions: [makeQuestion({ value: 'Alex' })],
+      }),
+    ])
+    open('#7')
+
+    expect(await screen.findByRole('button', { name: 'Copy Full name' })).toBeVisible()
+    expect(screen.getByRole('link', { name: /Open the form in your own browser/ })).toBeVisible()
   })
 })
 

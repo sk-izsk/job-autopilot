@@ -40,7 +40,12 @@ export const SubmitForm: React.FC<{ job: Job }> = ({ job }) => {
         <section>
           <h3>Answers for the form</h3>
           {job.questions.map((question) => (
-            <AnswerField key={question.key} jobId={job.id} question={question} />
+            <AnswerField
+              key={question.key}
+              jobId={job.id}
+              question={question}
+              canCopy={can.ownBrowser}
+            />
           ))}
         </section>
       ) : null}

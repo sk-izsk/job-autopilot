@@ -10,6 +10,7 @@ export type JobStatus =
   | 'unconfirmed'
   | 'failed'
   | 'submitted'
+  | 'dismissed'
 
 export interface Question {
   key: string
@@ -43,6 +44,8 @@ export interface Job {
   // Text the program may add a new value to. Such a job is shown, never hidden.
   status: JobStatus | (string & {})
   message?: string | null
+  // Saved for later, and it can go back to where it was.
+  canRestore?: boolean
   emailStatus?: string | null
   outcome?: string | null
   gap_block?: string | null
@@ -207,6 +210,8 @@ export interface ScoredJob {
   // Only the first look, not the whole posting.
   quick: boolean
   lowest: number
+  // You pasted its link.
+  mine: boolean
 }
 
 export type JobAction =
@@ -221,4 +226,5 @@ export type JobAction =
   | 'show'
   | 'applied'
   | 'skip'
+  | 'restore'
   | 'retry'

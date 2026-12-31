@@ -49,6 +49,11 @@ export const board = style({
   alignItems: 'start',
   gap: 16,
   '@media': {
+    '(min-width: 1101px)': {
+      selectors: {
+        '&:has(> :nth-child(5))': { gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' },
+      },
+    },
     '(max-width: 1100px)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
     [NARROW_QUERY]: { gridTemplateColumns: 'minmax(0, 1fr)' },
   },

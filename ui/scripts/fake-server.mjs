@@ -304,6 +304,7 @@ add(
 add('Software developer', 'Slate River', 73, 'unconfirmed', {
   message: 'I pressed submit, but saw no thank-you page. Check your email.',
 })
+add('Vue developer', 'Later Co', 71, 'dismissed', { message: 'You saved this one for later.' })
 add('Platform engineer', 'Ember Works', 72, 'failed', { message: 'The form did not load' })
 add(
   'Frontend engineer',

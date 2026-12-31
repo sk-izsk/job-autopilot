@@ -37,6 +37,21 @@ globalStyle(`${summary} > svg`, { flex: 'none', width: 20, height: 20, marginLef
 globalStyle(`details[open] > ${summary} > svg`, { rotate: '180deg' })
 globalStyle(`${summary} small`, { display: 'block', marginTop: 4, color: color.dim })
 export const score = style({ flex: 'none', width: 32, fontWeight: 700, textAlign: 'right' })
+export const tag = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  marginLeft: 8,
+  padding: '0 8px',
+  borderRadius: radius.pill,
+  background: color.note,
+  color: color.onNote,
+  fontSize: text.small,
+  lineHeight: '20px',
+  fontWeight: 700,
+  whiteSpace: 'nowrap',
+})
+globalStyle(`${tag} > svg`, { width: 14, height: 14 })
 export const more = style({ padding: '0 16px 16px 64px', fontSize: text.small })
 export const posting = style({ maxHeight: 400, overflowY: 'auto' })
 // In view on a long list, so you never look for the button.

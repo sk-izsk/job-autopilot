@@ -40,6 +40,7 @@ if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'outcome')
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'listed_at')) db.exec('ALTER TABLE jobs ADD COLUMN listed_at TEXT');
 // The day it got its score. Empty for jobs scored before this was kept.
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'scored_at')) db.exec('ALTER TABLE jobs ADD COLUMN scored_at TEXT');
+if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'saved_from')) db.exec('ALTER TABLE jobs ADD COLUMN saved_from TEXT');
 
 // Everything the page should tell you, kept until you clear it, and the links you pasted that led to a job under another address.
 db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT DEFAULT CURRENT_TIMESTAMP, text TEXT, job_id INTEGER, seen INTEGER DEFAULT 0);

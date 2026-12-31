@@ -25,6 +25,8 @@ export const KeysDialog: React.FC = () => (
         </Fragment>
       ))}
     </dl>
-    <p className={dim}>They rest while you type. No key sends or skips an application.</p>
+    <p className={dim}>
+      They rest while you type. No key sends an application or saves it for later.
+    </p>
   </Modal>
 )

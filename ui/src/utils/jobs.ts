@@ -12,11 +12,12 @@ export const GROUPS: { title: string; places: JobStatus[] }[] = [
   { title: 'Check if it went through', places: ['unconfirmed'] },
   { title: 'Problems', places: ['failed'] },
   { title: 'Applied', places: ['submitted'] },
+  { title: 'Saved for later', places: ['dismissed'] },
 ]
 const OTHER = 'Other'
 
-/** The four columns of the board. A status this page does not know yet is for you to look at. */
-export const STAGES = [
+/** The columns of the board. One without a text for empty is only there when it has jobs. A status this page does not know yet is for you to look at. */
+export const STAGES: { title: string; empty: string | null; groups: string[] }[] = [
   {
     title: 'Needs you',
     empty: 'Nothing is waiting for you.',
@@ -40,6 +41,7 @@ export const STAGES = [
     groups: ['Sending', 'Being written'],
   },
   { title: 'Applied', empty: 'Nothing sent on this day yet.', groups: ['Applied'] },
+  { title: 'Saved for later', empty: null, groups: ['Saved for later'] },
 ]
 
 /** A written job without a form the program can fill is yours to send. */
@@ -88,7 +90,7 @@ export const getOpenDays = (jobs: Job[], day: Day, today: string) => {
   const counts = new Map<string, number>()
 
   for (const job of jobs) {
-    if (job.day && !isOnDay(job, day, today) && job.status !== 'submitted') {
+    if (job.day && !isOnDay(job, day, today) && !['submitted', 'dismissed'].includes(job.status)) {
       counts.set(job.day, (counts.get(job.day) ?? 0) + 1)
     }
   }
@@ -111,6 +113,9 @@ export const countNeedsYou = (jobs: Job[], day: Day, today: string) =>
   jobs.filter((job) => isOnDay(job, day, today) && STAGES[0].groups.includes(getGroupTitle(job)))
     .length
 
+/** The employer takes applications by email, and the email is written. A found recruiter is not that. */
+export const isByEmail = (job: Job) => isByHand(job) && Boolean(job.email_to) && !job.contact
+
 /** What a job offers in its state. */
 export const getJobActions = (job: Job) => {
   const { status, canSubmit, emailStatus } = job
@@ -126,7 +131,9 @@ export const getJobActions = (job: Job) => {
     approve: is('ready') && canSubmit,
     reopen: is('unconfirmed') && canSubmit,
     openForm: is('unconfirmed'),
-    ownBrowser: Boolean(job.youSubmit) && is('ready', 'your_turn', 'unconfirmed'),
+    ownBrowser:
+      (Boolean(job.youSubmit) && is('ready', 'your_turn', 'unconfirmed')) ||
+      Boolean(job.message?.startsWith('The site refused this window')),
     questions: job.questions.length > 0 && is('ready', 'manual', 'your_turn', 'unconfirmed'),
     description: is('needs_jd'),
     skillQuestions: is('needs_you') && hasSkillQuestions,
@@ -135,11 +142,15 @@ export const getJobActions = (job: Job) => {
     outcome: is('submitted'),
     documents: hasResume,
     recruiter:
-      hasResume && !isMoving && !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
+      hasResume &&
+      !isMoving &&
+      !is('dismissed') &&
+      !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
     sendEmail: !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
     applied: !isByHand(job) && !isMoving && !is('submitted'),
-    skip: !isMoving && !is('submitted'),
-    retry: is('failed', 'ready'),
+    skip: !isMoving && !is('submitted', 'dismissed'),
+    restore: is('dismissed') && Boolean(job.canRestore),
+    retry: is('failed', 'ready', 'dismissed'),
   }
 }
 

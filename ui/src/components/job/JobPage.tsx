@@ -12,17 +12,20 @@ import { OutcomePicker } from '@components/job/OutcomePicker'
 import { RecruiterEmail } from '@components/job/RecruiterEmail'
 import { SkillQuestions } from '@components/job/SkillQuestions'
 import { SubmitForm } from '@components/job/SubmitForm'
+import { PATHS } from '@routes/paths'
 import { useJobAction } from '@hooks/useJobAction'
 import { box, card, dim, row } from '@styles/layout.css'
 import { focusAttention } from '@utils/attention'
 import { cx } from '@utils/cn'
 import { getJobActions, getMessage } from '@utils/jobs'
-import { Check, FolderOpen, RotateCcw, SkipForward } from 'lucide-react'
+import { Check, FolderOpen, RotateCcw, Bookmark, Undo2 } from 'lucide-react'
 import React, { useEffect } from 'react'
+import { useNavigate } from 'react-router'
 
 export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
   const act = useJobAction(job.id)
   const can = getJobActions(job)
+  const navigate = useNavigate()
   const message = getMessage(job)
 
   // Only when it opens, so nothing moves while you work on it.
@@ -111,6 +114,12 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
               I already applied
             </Button>
           ) : null}
+          {can.restore ? (
+            <Button tone="go" onPress={() => act('restore')}>
+              <Undo2 />
+              Move back
+            </Button>
+          ) : null}
           {can.retry ? (
             <Button onPress={() => act('retry')}>
               <RotateCcw />
@@ -118,9 +127,14 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
             </Button>
           ) : null}
           {can.skip ? (
-            <HoldButton onConfirm={() => act('skip')}>
-              <SkipForward />
-              Hold to skip this job
+            <HoldButton
+              onConfirm={async () => {
+                await act('skip')
+                void navigate(PATHS.home)
+              }}
+            >
+              <Bookmark />
+              Hold to save for later
             </HoldButton>
           ) : null}
         </footer>

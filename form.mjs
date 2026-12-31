@@ -120,7 +120,7 @@ async function open(page, url) {
     const links = page.locator('a[href]:visible, button:visible').filter({ hasText: /^\s*(apply|apply now|apply for this (job|position|role)|apply on company (site|website)|apply without an account|apply as (a )?guest|continue as (a )?guest)\s*[→↗>]?\s*$/i });
     const here = page.url().split('#')[0];
     const all = await links.evaluateAll(els => els.map(e => e.tagName === 'A' ? e.href : ''));
-    const i = all.findIndex(h => !h.startsWith('http') || h.split('#')[0] !== here);
+    const i = all.findIndex(h => !/^(mailto|tel):/i.test(h) && (!h.startsWith('http') || h.split('#')[0] !== here));
     if (i < 0) return null;
     await rejectCookies(page);
     if (all[i].startsWith('http')) {
@@ -145,13 +145,26 @@ async function readOptions(page, { frame, fields }) {
   }
 }
 
+/** Email addresses on the page with the words around them, also those behind a button. Not the general ones in the header or footer. */
+const emailsOn = page => within(page.evaluate(() => {
+  const out = {}, general = e => e.closest('header, footer, nav, script, style');
+  for (const a of document.querySelectorAll('a[href^="mailto:" i]')) {
+    try { const u = new URL(a.href), to = decodeURIComponent(u.pathname); if (to && !general(a)) out[to] = `${a.textContent.trim()} ${u.searchParams.get('subject') || ''}`.trim().slice(0, 200); } catch { /* a broken link */ }
+  }
+  for (let w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), t; (t = w.nextNode());) {
+    if (general(t.parentElement)) continue;
+    for (const to of t.data.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) || []) out[to] ??= t.parentElement.textContent.trim().slice(0, 200);
+  }
+  return Object.fromEntries(Object.entries(out).slice(0, 8));
+}), {});
+
 export async function readForm(url) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     const form = await open(page, url);
     const text = `${await page.title()}\n${await page.locator('body').innerText()}`;
-    if (!form) return { url: page.url(), fields: null, text };
+    if (!form) return { url: page.url(), fields: null, text, emails: await emailsOn(page) };
     await readOptions(page, form);
     return { url: page.url(), fields: form.fields, text };
   } finally { await browser.close(); }
@@ -199,6 +212,19 @@ export function matchAnswers(fields, saved, answers) {
   return out;
 }
 
+/** Some sites (JazzHR) hide the upload box behind an "Attach resume" link. A file put in it is sent, but you would not see it in the window. */
+async function showUpload(page, box) {
+  const ignore = () => {}; page.on('filechooser', ignore); // so a link that opens the file window does not leave it on your screen
+  await within(box.evaluate(e => {
+    if (e.checkVisibility()) return;
+    for (let p = e.parentElement; p && p.querySelectorAll('input[type=file]').length === 1; p = p.parentElement) {
+      const link = [...p.querySelectorAll('a')].find(a => a.checkVisibility() && /^(#|javascript:|$)/i.test(a.getAttribute('href') || '') && /^(attach|upload)( (a|your))? (resume|résumé|cv|cover letter|file)( file)?$/i.test(a.textContent.trim()));
+      if (link) return link.click();
+    }
+  }), null);
+  await page.waitForTimeout(100); page.off('filechooser', ignore);
+}
+
 // Returns the required questions it could not fill. Never presses submit.
 export async function fillForm(page, { frame, fields }, answers, files) {
   const at = f => frame.locator(`[data-ap="${f.n}"]`);
@@ -218,7 +244,7 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   const slots = fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named); // a real cover letter box before an "additional documents" one
   for (const f of slots) {
     const file = files[fileKind(f)];
-    if (file && !attached.has(file)) { await find(f); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
+    if (file && !attached.has(file)) { await find(f); await showUpload(page, at(f)); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
     else if (f.required && !attached.has(file)) missing.push(f.label);
   }
   if (files.resume && !attached.has(files.resume)) missing.push('Resume upload');
@@ -292,6 +318,9 @@ const EMAIL_USED = /e-?mail( address)?\b.{0,40}\b(already|in use|been used|is ta
 // One short sentence at a time: a page can hold one huge line, and searching that whole froze the program.
 export const emailUsed = text => text.split(/[.!?\n]/).find(t => t.length < 500 && EMAIL_USED.test(t))?.trim();
 
+// The site does not accept this window, such as Lever: "There was an error verifying your application".
+const REFUSED = /error verifying your application|flagged as (possible |potential )?spam/i;
+
 const SUBMITS = /^submit( (your )?application)?$|^(send|apply|apply now)$/i, NEXT = /^(next|continue|next (step|page)|(save|submit) (and|&) (continue|next))$/i;
 // Which visible buttons match, by position.
 async function buttonsLike(frame, what) {
@@ -347,10 +376,14 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
     await showMissing(form.frame, missing);
     if (why) onState?.('your_turn', `${why}. Finish it in the open browser window, then press submit there.`);
     const until = Date.now() + (why ? waitForPerson : 25_000);
-    let end = until, asked = !!why;
+    let end = until, asked = !!why, refused = false;
     while (Date.now() < end) {
       if (page.isClosed() || !browser.isConnected()) break;
       if (!already && DONE.test(await text())) return { status: 'submitted', message: 'The site confirmed your application.' };
+      if (!refused && REFUSED.test(await text()) && !REFUSED.test(before)) {
+        refused = asked = true; end = Date.now() + waitForPerson;
+        onState?.('your_turn', 'The site refused this window, so it did not take your application. Open the form in your own browser and copy the answers below.');
+      }
       const used = pressed && emailUsed(await text());
       // It already has your application, so there is nothing left to send, and never with another address.
       if (!already && APPLIED.test(await text()) && !APPLIED.test(before)) return { status: 'submitted', message: `The site already has your application for this role. It says: "${(await text()).split(/[.!?\n]/).find(t => t.length < 500 && APPLIED.test(t))?.trim() || 'already applied'}"` };

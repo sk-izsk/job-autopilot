@@ -14,7 +14,7 @@ import { cx } from '@utils/cn'
 import { formatDay } from '@utils/dates'
 import { getOpenDays, groupJobs, sortStages } from '@utils/jobs'
 import { plural, toWords } from '@utils/text'
-import { CircleCheck, FileCheck, Hand, type LucideIcon, Send } from 'lucide-react'
+import { Bookmark, CircleCheck, FileCheck, Hand, type LucideIcon, Send } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   Ready: FileCheck,
   'On its way': Send,
   Applied: CircleCheck,
+  'Saved for later': Bookmark,
 }
 
 /** Every job, from left to right on its way to being applied to. */
@@ -63,6 +64,10 @@ export const Board: React.FC = () => {
           {sortStages(columns).map(({ title: stage, groups: titles, empty }) => {
             const here = groups.filter(({ title }) => titles.includes(title))
             const count = here.reduce((sum, group) => sum + group.jobs.length, 0)
+
+            if (count === 0 && empty === null) {
+              return null
+            }
 
             return (
               <BoardColumn

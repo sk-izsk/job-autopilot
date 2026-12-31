@@ -4,6 +4,7 @@ import { ExternalLink } from '@components/common/ExternalLink'
 import { useDraft } from '@hooks/useDraft'
 import { useJobAction } from '@hooks/useJobAction'
 import { box, field, row } from '@styles/layout.css'
+import { isByEmail } from '@utils/jobs'
 import { getTextDraft } from '@utils/drafts'
 import { Check, FolderOpen } from 'lucide-react'
 import React from 'react'
@@ -11,6 +12,23 @@ import React from 'react'
 export const ByHandSteps: React.FC<{ job: Job }> = ({ job }) => {
   const act = useJobAction(job.id)
   const [link, setLink] = useDraft(getTextDraft(job.id, 'link'))
+
+  if (isByEmail(job)) {
+    return (
+      <section className={box} aria-label="Apply by email">
+        <strong>This one has no form, but gives an address: {job.email_to}</strong>
+        <p>
+          The email is written, with your resume attached. Check that the{' '}
+          <ExternalLink href={job.formUrl || job.url}>job page</ExternalLink> asks you to apply
+          there, read the email on this page and send it. Then press{' '}
+          <Button onPress={() => act('applied')}>
+            <Check />
+            I already applied
+          </Button>
+        </p>
+      </section>
+    )
+  }
 
   return (
     <section className={box} aria-label="Apply yourself">

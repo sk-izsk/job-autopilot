@@ -1,5 +1,6 @@
 import type { Question } from '@app-types/api'
 import { Button } from '@components/common/Button'
+import { CopyButton } from '@components/common/CopyButton'
 import * as styles from '@components/job/job.css'
 import { useDraft } from '@hooks/useDraft'
 import { check, field } from '@styles/layout.css'
@@ -17,9 +18,11 @@ import React, { useId } from 'react'
 interface AnswerFieldProps {
   jobId: number
   question: Question
+  // For a form you fill in yourself, in your own browser.
+  canCopy?: boolean
 }
 
-export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => {
+export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question, canCopy = false }) => {
   const id = useId()
   const hintId = useId()
   const helpId = useId()
@@ -115,6 +118,9 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
         // A saved answer can be words, such as "Two weeks" for a date, so every other type is text.
         <input {...props} type="text" />
       )}
+      {canCopy && value && options.length === 0 ? (
+        <CopyButton text={value} name={question.label} />
+      ) : null}
       {/* Answers that can differ per job are only suggested. You decide. */}
       {last && !question.value ? (
         <div className={styles.last}>

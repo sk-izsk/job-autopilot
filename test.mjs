@@ -61,6 +61,8 @@ const site = createServer((req, res) => {
   if (req.url === '/refuse') { req.resume(); return res.end(page('<p>This email address has already been used to apply.</p>')); }
   if (req.url === '/board') return res.end(page('<a href="/job">Apply now</a>'));
   if (req.url === '/extra') return res.end(FORM('<label for="s">Salary *</label><input id="s" name="salary" required onfocus="fetch(`/focused`)">'));
+  if (req.url === '/mail') return res.end('<h1>Engineer</h1><a href="mailto:work@tiny.example?subject=Work%20here">Apply now</a><p>Questions? Write to dana@tiny.example</p><footer><a href="mailto:sales@tiny.example">Sales</a></footer>');
+  if (req.url === '/refuses') return res.end(FORM('').replace('<form', `<form onsubmit="event.preventDefault(); document.body.append('There was an error verifying your application. Please try again.')"`));
   if (req.url === '/focused') { focused++; return res.end(); }
   if (req.url === '/tab') return res.end(page('<a href="#x">Apply for this job</a><button onclick="window.open(\'/job\')">Apply Now</button>'));
   if (req.url === '/none') return res.end(page('<p>Email us</p>'));
@@ -377,6 +379,13 @@ test('never presses the Submit of another form, and asks when it cannot tell', a
 test('the window opens at the question that is still open', async () => {
   const was = focused; await apply({ url: `${base}/extra`, answers, files: { resume }, submit: true, waitForPerson: 1500 }); assert.equal(focused, was + 1);
 });
+test('an address behind an Apply button is found, the general ones in the footer are not', async () => {
+  const r = await readForm(`${base}/mail`); assert.equal(r.fields, null); assert.deepEqual(r.emails, { 'work@tiny.example': 'Apply now Work here', 'dana@tiny.example': 'Questions? Write to dana@tiny.example' });
+});
+test('a site that refuses the window sends you to your own browser', async () => {
+  const states = [], n = received.length, r = await apply({ url: `${base}/refuses`, answers, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push([s, m]) });
+  assert.notEqual(r.status, 'submitted'); assert.equal(received.length, n); assert.match(states.find(([s]) => s === 'your_turn')[1], /refused this window/);
+});
 test('a City box never gets the country', async () => {
   const states = [], n = received.length;
   const r = await apply({ url: `${base}/city-country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) });
@@ -448,6 +457,14 @@ test('a question whose id changed is matched by its exact text', async () => {
   assert.equal(matchAnswers([f('new', 'Visa now?')], [f('old', 'Visa?')], { old: 'Yes' }).new, undefined);
   assert.equal(matchAnswers([f('a', 'Dates')], [f('b', 'Dates'), f('c', 'Dates')], { b: '1', c: '2' }).a, undefined, 'one more or less than before, so ask');
   assert.deepEqual(matchAnswers([f('combobox:rc_select_4', 'Code'), f('combobox:rc_select_5', 'Code')], [f('combobox:rc_select_3', 'Code'), f('combobox:rc_select_4', 'Code')], { 'combobox:rc_select_4': '+1' }), { 'combobox:rc_select_4': '', 'combobox:rc_select_5': '+1' }, 'the second stays the second');
+});
+test('a resume box hidden behind a link is shown, so you see the file', async () => {
+  const { fillForm } = await import('./form.mjs'), { chromium } = await import('playwright'), b = await chromium.launch({ headless: true });
+  try {
+    const p = await b.newPage(); await p.setContent(`<div><a href="#" onclick="box.hidden = false; return false">Attach resume</a> <a href="#" onclick="document.title = 'paste'">Paste resume</a><div id="box" hidden><input type="file" data-ap="1"></div></div>`);
+    assert.deepEqual(await fillForm(p, { frame: p.mainFrame(), fields: [{ n: 1, type: 'file', key: 'file:r', label: 'Resume*', required: true, named: true }] }, {}, { resume }), []);
+    assert.ok(await p.locator('[data-ap="1"]').isVisible()); assert.equal(await p.locator('[data-ap="1"]').evaluate(e => e.files.length), 1); assert.equal(await p.title(), '');
+  } finally { await b.close(); }
 });
 test('no phone number means no dialling country either', async () => {
   const { fillForm } = await import('./form.mjs'), { chromium } = await import('playwright'), b = await chromium.launch({ headless: true });
@@ -635,6 +652,8 @@ test('whole path: gap question, documents, review page, approve', async () => {
   for (let i = 0; i < 200 && !asked; i++) await new Promise(r => setTimeout(r, 100));
   assert.equal((await post('/api/cancel', {})).status, 200); await until('ready'); assert.equal(getJob(id).form, had.form); assert.equal(getJob(id).prep, had.prep);
   assert.equal(asked, 1, 'no backup is asked'); assert.equal((await post('/api/cancel', {})).status, 400, 'nothing left to cancel'); engines.codex = engines.claude = answering;
+  assert.equal((await post(`/api/jobs/${id}/skip`, {})).status, 200); assert.equal((await (await fetch(`${at}/api/jobs`, { headers: { 'x-token': token } })).json()).jobs.find(j => j.id === id).status, 'dismissed', 'the page still shows a job saved for later'); assert.equal((await post(`/api/jobs/${id}/skip`, {})).status, 400, 'saving twice does not lose where it was');
+  assert.equal((await post(`/api/jobs/${id}/restore`, {})).status, 200); assert.deepEqual([getJob(id).status, getJob(id).message], ['ready', had.message]); assert.equal((await post(`/api/jobs/${id}/restore`, {})).status, 400);
   assert.ok(prompts[1].includes('Two years at Acme')); assert.ok(prompts[1].includes('Two sentences at most'), 'the AI sees the text under a question');
   assert.ok(existsSync(join(process.env.AUTOPILOT_DATA, 'applications', `Fake_Co_${id}`, 'Zeeshan_Resume_Fake_Co.pdf')));
   assert.equal(JSON.parse(getJob(id).prep).email_to, null, 'an address that is not in the posting is dropped');

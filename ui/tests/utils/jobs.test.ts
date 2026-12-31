@@ -125,6 +125,7 @@ describe('getJobActions', () => {
     ['unconfirmed', ['reopen', 'recruiter', 'applied', 'skip']],
     ['failed', ['recruiter', 'applied', 'skip', 'retry']],
     ['submitted', ['outcome', 'recruiter']],
+    ['dismissed', ['applied', 'retry']],
     ['something_new', ['recruiter', 'applied', 'skip']],
   ])('offers the right things for %s', (status, offered) => {
     expect(getOffered(status).toSorted()).toEqual(offered.toSorted())
