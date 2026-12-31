@@ -280,7 +280,11 @@ export function serve(onFinish, onStart) {
       // Only this page, on this Mac, may talk to the server.
       if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) return send(403, { error: 'forbidden' });
       const url = new URL(req.url, `http://${req.headers.host}`);
-      if (req.method === 'GET' && url.pathname === '/') return send(200, readFileSync(join(ROOT, 'review.html'), 'utf8').replace('__TOKEN__', token), 'text/html; charset=utf-8');
+      // The page is built from ui/. The page from before stays at /old, and opens by itself when nothing is built yet.
+      const built = join(ROOT, 'ui/dist/index.html');
+      if (req.method === 'GET' && ['/', '/old'].includes(url.pathname)) return send(200, readFileSync(url.pathname === '/' && existsSync(built) ? built : join(ROOT, 'review.html'), 'utf8').replace('__TOKEN__', token), 'text/html; charset=utf-8');
+      const part = /^\/assets\/([\w-]+\.(js|css))$/.exec(url.pathname), asset = part && join(dirname(built), 'assets', part[1]);
+      if (req.method === 'GET' && asset && existsSync(asset)) return send(200, readFileSync(asset), part[2] === 'js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8');
       const file = /^\/files\/(\d+)\/([\w.]+)$/.exec(url.pathname);
 const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.method === 'GET' && doc && existsSync(jobFiles(doc)[file[2]])) { const f = jobFiles(doc)[file[2]]; return send(200, readFileSync(f), FILES[file[2]], { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(f))}` }); }

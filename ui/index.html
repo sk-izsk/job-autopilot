@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Job applications</title>
+    <script>
+      window.TOKEN = '__TOKEN__'
+      // Your own choice of light or dark, before the first paint. See themeStore.ts.
+      try {
+        document.documentElement.style.colorScheme = localStorage.getItem('theme') ?? ''
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -115,7 +115,7 @@ Gender, ethnicity, veteran, disability and similar questions are answered by the
 
 ## Your applications list
 
-**Google Sheet** on the page copies your applications, with the status and a follow-up date 7 days after you applied, and opens a new Google Sheet. Press ⌘V to paste. Put the link of that sheet in Settings and the button opens the same one every time. The same list is always in `data/Applications.csv`, which is rewritten on every change, so don't edit it. Set Interview, Offer, Rejected or Withdrawn on the page, under "What happened?". A job with one of these is never offered for re-apply.
+**Google Sheet** on the page copies your applications, with the status and a follow-up date 7 days after you applied, and opens a new, empty Google Sheet. Click cell A1 there and press ⌘V to paste. To use the same sheet every time, copy its address from the browser and save it in Settings, under Google Sheet. Pasting again replaces columns A to J. The same list is always in `data/Applications.csv`, which is rewritten on every change, so don't edit it. Set Interview, Offer, Rejected or Withdrawn on the page, under "What happened?". A job with one of these is never offered for re-apply.
 
 ## Remembered answers
 
@@ -131,5 +131,21 @@ Answers you type or correct are saved in `data/form-answers.json` when you appro
 - **Resume, skills, impact stories:** edit your master resume and zsk-jd as you always do. They are read fresh for each job.
 - **New crawler:** add `sources/my-site.mjs` with `export async function collect()` that returns `[{ url, title, company, location, posted, description }]` (only `url` is required), then add `"my-site"` to `sources` in `config.json`.
 - **Workflows:** edit them in n8n. To go back to the originals, delete `data/workflows-installed` and run `jobpilot`.
+
+### The page
+
+The dashboard is a React app in `ui/` (TypeScript and Vite, run with [Bun](https://bun.sh)). `jobpilot` builds it by itself when something in `ui/` changed, so you never have to. Without Bun, or when a build fails, the last page that worked opens. The page from before is always at `http://localhost:5680/old`.
+
+To work on the page, in `ui/`:
+
+| Command | What it does |
+|---|---|
+| `bun install` | Once, and after a pull |
+| `bun run fake-server` | The real program with made-up jobs on port 5699. Nothing is sent, opened or copied |
+| `AUTOPILOT_URL=http://127.0.0.1:5699 bun run start` | The page at `https://job-autopilot.localhost`, updated while you type, on those made-up jobs |
+| `bun run start` | The same on your own jobs. Start `jobpilot` first. **Buttons send for real** |
+| `bun run test`, `bun run lint`, `bun run fmt` | Tests, checks and formatting |
+
+[Portless](https://portless.sh) gives the page that fixed address. The first time it asks for your password, to use port 443. Every day use stays `http://localhost:5680`.
 
 `npm test` checks everything against a fake application site. Logs: `data/run.log` and `data/n8n.log`.

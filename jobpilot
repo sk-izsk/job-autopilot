@@ -3,4 +3,10 @@
 DIR="/Volumes/Mac Mini 1tb Ext/Projects/Misc/job-autopilot"
 [ -f "$DIR/main.mjs" ] || { echo "Connect the external drive \"Mac Mini 1tb Ext\" first, then run jobpilot again."; exit 1; }
 cd "$DIR" || exit 1
+# Builds the page again when something in ui/ changed. If that fails, or takes a minute, the page from before opens.
+BUILT=ui/dist/index.html
+if [ -d ui/src ] && { [ ! -f "$BUILT" ] || [ -n "$(find ui/src ui/index.html ui/package.json ui/bun.lock ui/vite.config.ts -newer "$BUILT" -print -quit)" ]; }; then
+  echo "Building the page..."
+  (cd ui && bun install --frozen-lockfile && perl -e 'alarm 60; exec @ARGV' node node_modules/vite/bin/vite.js build) >ui/build.log 2>&1 || echo "Could not build the new page (see ui/build.log), so the last one that worked opens."
+fi
 exec caffeinate -i node main.mjs "$@"

@@ -572,6 +572,8 @@ test('whole path: gap question, documents, review page, approve', async () => {
   const at = `http://127.0.0.1:${PORT}`, html = await (await fetch(at)).text(), token = /TOKEN = '(\w+)'/.exec(html)[1];
   const post = (p, b, h = { 'x-token': token }) => fetch(at + p, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) });
   const until = async s => { for (let i = 0; i < 120 && getJob(id).status !== s; i++) await new Promise(r => setTimeout(r, 500)); assert.equal(getJob(id).status, s, getJob(id).message); };
+  assert.match(await (await fetch(`${at}/old`)).text(), new RegExp(`TOKEN = '${token}'`), 'the page from before still works');
+  for (const p of ['/assets/..%2f..%2f..%2f.env', '/assets/../../config.json', '/assets/nope.js']) assert.equal((await fetch(at + p)).status, 403, p);
   assert.equal((await post(`/api/jobs/${id}/approve`, {}, {})).status, 403, 'other pages cannot approve');
   assert.equal((await post(`/api/jobs/${id}/approve`, { answers })).status, 400, 'not ready yet');
   update(id, { status: 'needs_you' }); // the page sends old skill questions back to be written; here we answer one instead
