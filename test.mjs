@@ -565,6 +565,7 @@ test('the browser extension fills the open form for the right job, and never sen
     const posting = await next(app, p => p.evaluate(u => { const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noreferrer', textContent: 'x' }); document.body.append(a); a.click(); }, `${there}/posting`));
     const open = await next(posting, p => p.click('a')); await open.waitForTimeout(500);
     const tab = await worker.evaluate(async u => (await chrome.tabs.query({})).find(t => t.url?.startsWith(u)), there + own); assert.ok(tab);
+    assert.equal(await worker.evaluate(tabId => chrome.action.getBadgeText({ tabId }), tab.id), '●', 'the icon says there is something to do here');
     const popup = await browser.newPage(); popup.on('pageerror', e => assert.fail(e.message));
     await popup.addInitScript(t => { chrome.tabs.query = async () => [t]; }, tab);
     await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);

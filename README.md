@@ -90,7 +90,7 @@ For sites that turn the program away or need a login. The extension in `extensio
 
 1. Open your browser's extensions page (`vivaldi://extensions` or `chrome://extensions`), turn on **Developer mode**, press **Load unpacked** and choose the `extension` folder.
 2. Copy the code under **Settings > Autofill in your own browser**, click the extension and paste it. Once is enough.
-3. On a job's page press **Open the application page**, go to the form, click the extension, check the job it names and press **Fill this form**. Check the answers and press Submit yourself, then **I already applied** in the dashboard.
+3. On a job's page press **Open the application page**, go to the form (a red dot on the extension's icon shows it knows the job), click the extension, check the job it names and press **Fill this form**. Check the answers and press Submit yourself, then **I already applied** in the dashboard.
 
 It attaches the resume, keeps what you typed, and marks what is left for you in orange. Agreements and passwords are always yours. New questions go to the AI chosen for writing. On a form with several pages you press Next, and it fills the next page by itself until you press **Stop** or 20 minutes pass without a new one. It can read a site only after you click it there. After an update, press the reload icon on the extensions page.
 

@@ -20,7 +20,10 @@
   <h1 id="title"></h1>
   <p id="about" class="dim"></p>
   <button id="other" class="plain">Not this job?</button>
-  <label id="pick">Job <select id="job"></select></label>
+  <div id="pick">
+    <label>Day <input id="day" type="date" required></label>
+    <label>Job <select id="job"></select></label>
+  </div>
   <button id="fill" class="go">Fill this form</button>
 </main>
 <div id="status" role="status"><p id="text"></p><button id="stop" class="plain" hidden>Stop filling the next pages</button><button id="inside" hidden>Open the form by itself</button><div id="left" hidden><strong>Left for you:</strong><ul id="list"></ul></div></div>

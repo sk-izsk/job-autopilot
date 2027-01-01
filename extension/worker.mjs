@@ -14,12 +14,17 @@ async function call(what, body) {
   return data;
 }
 
+// A dot on the icon: this tab belongs to one of your jobs, so there is something to fill in. The browser removes it on every new page.
+const dot = async tab => { const key = jobOf(tab); if (!runs.has(tab) && (await chrome.storage.session.get(key))[key]) await chrome.action.setBadgeText({ tabId: tab, text: '●' }).catch(() => {}); };
+chrome.action.setBadgeBackgroundColor({ color: '#b3261e' }); chrome.action.setBadgeTextColor({ color: '#ffffff' });
+chrome.tabs.onUpdated.addListener((tab, change) => { if (change.status === 'complete') dot(tab); });
+
 // A tab opened from a job's page belongs to that job, and so does a tab opened from that tab. The job is the number in the page's address.
 chrome.tabs.onCreated.addListener(async tab => {
   if (tab.openerTabId === undefined) return;
   const from = await chrome.tabs.get(tab.openerTabId).catch(() => null), page = from?.url && /^(https:\/\/job-autopilot\.localhost|http:\/\/localhost:\d+)\/#\/?(\d+)$/.exec(from.url);
   const job = page ? Number(page[2]) : (await chrome.storage.session.get(jobOf(tab.openerTabId)))[jobOf(tab.openerTabId)];
-  if (job) await chrome.storage.session.set({ [jobOf(tab.id)]: job });
+  if (job) { await chrome.storage.session.set({ [jobOf(tab.id)]: job }); await dot(tab.id); }
 });
 chrome.tabs.onRemoved.addListener(tab => chrome.storage.session.remove([stateOf(tab), jobOf(tab)]));
 
