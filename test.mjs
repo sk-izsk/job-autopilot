@@ -408,6 +408,13 @@ test('a Location box that lists countries gets the country', async () => {
   const n = received.length, r = await apply({ url: `${base}/country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 2000 });
   assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1); assert.match(received.at(-1), /name="loc"\r\n\r\nCanada/);
 });
+test('every source gets a turn at scoring, also for jobs without a date', async () => {
+  const { fairShare } = await import('./rank.mjs'), job = (source, id, more) => ({ id, source, title: 'Dev', posted: '', found_at: '2026-12-30 10:00:00', scored_at: null, ...more });
+  const jobs = [...Array.from({ length: 9 }, (_, i) => job('linkedin', `l${i}`, { posted: '2026-12-31' })), job('career-ops', 'old', { posted: '2026-12-01' }), job('career-ops', 'undated'), job('career-ops', 'looked', { scored_at: 'x', posted: '2026-12-31' }),
+    ...[1, 2, 3].map(i => job('google', `g${i}`, { title: '' })), job('inbox', 'mine', { title: '' })];
+  assert.deepEqual(fairShare(jobs, 6, 1).map(j => j.id), ['mine', 'l0', 'undated', 'g1', 'l1', 'old']);
+  assert.equal(fairShare(jobs, 99, 1).at(-1).id, 'looked', 'only after all that never had a look');
+});
 test('a run scores only what its search found, the best get the full read, and writing only scores nothing', async () => {
   const { rank } = await import('./rank.mjs'), { collect, recent, searched } = await import('./collect.mjs'), real = { ...engines }, was = { ...config }, asked = [];
   const reply = async ({ prompt, fixed }) => { const jobs = JSON.parse(/<jobs>\n(.*)\n<\/jobs>/s.exec(prompt)[1]), quick = prompt.includes('pass 1'); asked.push([quick, jobs.map(j => j.title)]);
@@ -526,6 +533,54 @@ test('a window waiting for you lets the next one open beside it', async () => {
   queue(-3, async () => { steps.push('C fills'); finish(); });
   await you; await new Promise(r => setTimeout(r, 20));
   assert.deepEqual(steps, ['A fills', 'B fills', 'B done', 'C fills', 'A done']);
+});
+test('the browser extension fills the open form for the right job, and never sends it', async () => {
+  const { serve } = await import('./server.mjs'), { chromium } = await import('playwright'), { mkdtempSync: temp, cpSync } = await import('node:fs'), asked = [], real = { ...engines }, sent = received.length;
+  engines.claude = engines.codex = async ({ prompt }) => { const q = JSON.parse(/<form_questions>\n(.*)\n<\/form_questions>/s.exec(prompt)[1]); asked.push(q.map(f => f.label)); return { answers: q.map(f => ({ key: f.key, value: f.options?.at(-1) ?? 'From the AI', why_blank: null })) }; };
+  const own = '/own', form = FORM('<label for="pw">Password</label><input id="pw" type="password" name="pw"><label for="new">New question *</label><input id="new" name="new" required><label for="k">Kept *</label><input id="k" name="kept" value="typed by me"><label for="how">How did you hear about us? *</label><select id="how" name="how" required><option value="none">Please Select</option><option value="li">LinkedIn</option></select><label for="slow">Lives in <span style="display:none">No location found</span><b>*</b></label><select id="slow" name="slow" required><option value="">Please Select</option><option value="qc">Quebec</option></select><label for="ok">I agree to the terms *</label><input id="ok" type="checkbox" name="ok" required>').replace('</form>', `</form><button type="button" id="next">Next</button><script>
+    slow.onchange = () => { const v = slow.value; slow.value = ''; setTimeout(() => { slow.value = v; }, 30); };
+    next.onclick = () => { document.querySelector('form').innerHTML = '<label for="p2">Page two question *</label><input id="p2" name="p2" required>'; };</script>`);
+  const mine = createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(q.url.startsWith(own) ? form : page(`<a href="${own}?from=apply" target="_blank" rel="noreferrer">Apply</a>`)); }).listen(0, '127.0.0.1');
+  await new Promise(r => mine.once('listening', r));
+  const there = `http://127.0.0.1:${mine.address().port}`;
+  addJob({ url: `${there}/posting`, title: 'Extension job', company: 'Ext Co', source: 'test', description: 'd', verdict: 'Apply', score: 80 });
+  const { id } = db.prepare("SELECT id FROM jobs WHERE company='Ext Co'").get(), files = jobFiles(getJob(id));
+  mkdirSync(files.dir, { recursive: true }); writeFileSync(files['resume.pdf'], '%PDF-1.4 mine');
+  update(id, { status: 'ready', form: JSON.stringify({ url: `${there}/posting`, fields: null, refused: true }), prep: JSON.stringify({ answers: {} }) });
+  const server = await serve(() => {});
+  const at = `http://localhost:${PORT}`, html = await (await fetch(at)).text(), token = /TOKEN = '(\w+)'/.exec(html)[1];
+  assert.equal((await fetch(`${at}/api/extension/look`, { method: 'POST', headers: { 'x-extension': 'wrong' }, body: '{}' })).status, 403);
+  assert.equal((await fetch(`${at}/api/extension/look`, { method: 'POST', headers: { 'x-token': token }, body: '{}' })).status, 403, 'and the page code does not open it either');
+  const key = (await (await fetch(`${at}/api/extension`, { headers: { 'x-token': token } })).json()).code; assert.ok(key.length > 40);
+  // Only for this test: a click on the toolbar cannot be made here, so this copy may read the test site without one.
+  const copy = temp(join(tmpdir(), 'ext-')), manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8')); cpSync('extension', copy, { recursive: true });
+  writeFileSync(join(copy, 'manifest.json'), JSON.stringify({ ...manifest, host_permissions: [...manifest.host_permissions, 'http://127.0.0.1/*'] }));
+  const browser = await chromium.launchPersistentContext(temp(join(tmpdir(), 'prof-')), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${copy}`, `--load-extension=${copy}`] });
+  try {
+    const worker = browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker');
+    await worker.evaluate(port => chrome.storage.local.set({ port }), PORT);
+    // From the job's page in the app to the posting, and from there to the form: both tabs belong to the job.
+    const app = await browser.newPage(); await app.goto(`${at}/#/${id}`);
+    const next = async (p, act) => { const w = browser.waitForEvent('page'); await act(p); const n = await w; await n.waitForLoadState(); return n; };
+    const posting = await next(app, p => p.evaluate(u => { const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noreferrer', textContent: 'x' }); document.body.append(a); a.click(); }, `${there}/posting`));
+    const open = await next(posting, p => p.click('a')); await open.waitForTimeout(500);
+    const tab = await worker.evaluate(async u => (await chrome.tabs.query({})).find(t => t.url?.startsWith(u)), there + own); assert.ok(tab);
+    const popup = await browser.newPage(); popup.on('pageerror', e => assert.fail(e.message));
+    await popup.addInitScript(t => { chrome.tabs.query = async () => [t]; }, tab);
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
+    await popup.fill('#code', key); await popup.click('#connect button');
+    await popup.locator('#title', { hasText: 'Extension job at Ext Co' }).waitFor({ timeout: 5000 });
+    await popup.click('#fill'); await popup.locator('#text', { hasText: 'Filled in' }).waitFor({ timeout: 40_000 });
+    const got = await open.evaluate(() => { const f = new FormData(document.querySelector('form')); return { ...Object.fromEntries([...f].filter(([, v]) => typeof v === 'string')), file: f.get('resume')?.name }; });
+    assert.deepEqual([got.kept, got.new, got.pw, got.ok, got.file, got.how, got.slow], ['typed by me', 'From the AI', '', undefined, files['resume.pdf'].split('/').at(-1), 'li', 'qc']);
+    assert.match(await popup.locator('#list').innerText(), /^I agree[^\n]*$/, 'only the agreement is left to you, also when a list is slow to show its choice');
+    assert.ok(asked.flat().includes('Lives in *'), 'without the hidden message');
+    await open.click('#next'); await open.waitForFunction(() => document.getElementById('p2').value === 'From the AI', null, { timeout: 30_000 }); // page 2 by itself
+    assert.ok(!asked.flat().some(l => /Password/.test(l))); assert.equal(received.length, sent, 'nothing is sent');
+    // A second click asks the AI nothing it answered before.
+    const before = asked.length; await open.reload(); await popup.click('#fill'); await popup.locator('#text', { hasText: /Finding|Reading|Starting|Filling/ }).waitFor(); await popup.locator('#text', { hasText: 'Filled in' }).waitFor({ timeout: 40_000 });
+    assert.equal(asked.length, before); assert.equal(await open.inputValue('#new'), 'From the AI');
+  } finally { await browser.close(); mine.close(); server.close?.(); Object.assign(engines, real); db.prepare('DELETE FROM jobs WHERE id=?').run(id); }
 });
 test('a form with several pages is filled page by page, and Submit stays yours', async () => {
   const says = [], asked = [], n = received.length;

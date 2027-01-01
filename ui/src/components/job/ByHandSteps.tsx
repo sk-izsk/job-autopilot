@@ -4,11 +4,13 @@ import { ExternalLink } from '@components/common/ExternalLink'
 import * as styles from '@components/job/job.css'
 import { useDraft } from '@hooks/useDraft'
 import { useJobAction } from '@hooks/useJobAction'
+import { PATHS } from '@routes/paths'
 import { box, field, row } from '@styles/layout.css'
 import { isByEmail } from '@utils/jobs'
 import { getTextDraft } from '@utils/drafts'
 import { Check, FolderOpen } from 'lucide-react'
 import React from 'react'
+import { Link } from 'react-router'
 
 export const ByHandSteps: React.FC<{ job: Job }> = ({ job }) => {
   const act = useJobAction(job.id)
@@ -44,7 +46,11 @@ export const ByHandSteps: React.FC<{ job: Job }> = ({ job }) => {
       </p>
       <ol className={styles.steps}>
         <li>
-          <ExternalLink href={job.formUrl || job.url}>Open the application page</ExternalLink>
+          <span>
+            <ExternalLink href={job.formUrl || job.url}>Open the application page</ExternalLink>.
+            The browser extension from <Link to={PATHS.settings}>Settings</Link> can fill in the
+            form there.
+          </span>
         </li>
         <li>
           <span>Attach your files.</span>

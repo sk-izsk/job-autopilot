@@ -1,6 +1,7 @@
 // Reads an application form, and fills it in with approved answers.
 import './lib.mjs'; // first: tells Playwright where the browser is
 import { chromium } from 'playwright';
+import { scan } from './extension/scan.mjs';
 
 export const MANUAL_SITES = /(^|\.)(linkedin|indeed)\.com$/;
 // These make you create an account for each employer before they show the form.
@@ -21,89 +22,6 @@ function applyUrl(raw) {
   if (/(^|\.)lever\.co$/.test(u.hostname) && !u.pathname.endsWith('/apply')) u.pathname += '/apply';
   if (u.hostname === 'jobs.ashbyhq.com' && !u.pathname.endsWith('/application')) u.pathname += '/application';
   return u.href;
-}
-
-// Runs inside the page: lists the fields and marks each with data-ap so we can find it again.
-function scan() {
-  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
-  const shown = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-  const byIds = ids => clean((ids || '').split(/\s+/).map(i => document.getElementById(i)?.textContent || '').join(' '));
-  const own = e => clean(byIds(e.getAttribute('aria-labelledby')) || (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.textContent) || e.closest('label')?.textContent || e.getAttribute('aria-label'));
-  const INPUTS = 'input:not([type=hidden]):not([aria-hidden=true]), select, textarea';
-  const isLabelOf = (l, e) => !e.contains(l) && !l.contains(e) && !l.querySelector('input') && !(l.htmlFor && /^(radio|checkbox)$/.test(document.getElementById(l.htmlFor)?.type));
-  // Finds the question text around a field, stopping before it reaches a neighbouring field.
-  const question = e => {
-    const entry = e.closest('fieldset, [role="group"], [role="radiogroup"], [class*="field-entry" i], [class*="application-question" i]');
-    for (let p = e.parentElement, i = 0; p && i < 6; p = p.parentElement, i++) {
-      if (p !== entry && !entry?.contains(p) && [...p.querySelectorAll(INPUTS)].some(x => x !== e && !e.contains(x))) return null;
-      const l = [...p.querySelectorAll('legend, label, [class*="label" i], [class*="question-title" i]')].find(l => clean(l.textContent) && isLabelOf(l, e));
-      if (l) return l;
-    }
-    return null;
-  };
-  const near = e => clean(question(e)?.textContent);
-  // The text under a question, such as "Choose one: ..." or a word limit. One line per paragraph or list item.
-  const help = e => {
-    const q = question(e), lines = new Map();
-    let box = q && e.parentElement;
-    while (box && !box.contains(q)) box = box.parentElement;
-    const described = (e.getAttribute('aria-describedby') || '').split(/\s+/).map(i => i && document.getElementById(i));
-    for (const root of [box, ...described].filter(Boolean)) {
-      for (let w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), t; (t = w.nextNode());) {
-        const p = t.parentElement;
-        if (!clean(t.data) || q?.contains(t) || !shown(p) || p.closest('label[for], button, select, textarea, script, style, [role=alert], [role=listbox], [aria-live]')) continue;
-        const line = p.closest('li, p, div') || root;
-        lines.set(line, (lines.get(line) || new Set()).add(t));
-      }
-    }
-    return [...lines.values()].map(ts => clean([...ts].map(t => t.data).join(''))).filter(l => /\p{L}/u.test(l)).join('\n').slice(0, 1500);
-  };
-  const isReq = (e, label) => e.required || e.getAttribute('aria-required') === 'true' || /[*✱]\s*$|\(required\)/i.test(label) || /(^|[\s_-])required/i.test(question(e)?.className || '');
-  const fields = [], groups = new Set();
-  let n = 0;
-  const add = (e, type, label, extra = {}) => {
-    e.setAttribute('data-ap', ++n);
-    fields.push({ n, type, label: label.slice(0, 600), key: `${type}:${e.name || e.id || label}`, required: isReq(e, label), options: [], named: !!(e.name || e.id), ...extra });
-  };
-  for (const e of document.querySelectorAll('input, select, textarea')) {
-    const type = e.type;
-    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(type) || (type === 'search' && (e.getAttribute('role') !== 'combobox' || e.closest('header, nav') || /lang/i.test(e.name + e.id))) || /_(work|education)History_/.test(e.id) || e.disabled || /captcha/i.test(e.name + e.id)) continue;
-    // Hidden helper fields and bot traps: people never see these, so never fill them.
-    if (!['file', 'radio', 'checkbox'].includes(type) && (e.getAttribute('aria-hidden') === 'true' || e.closest('[aria-hidden="true"]') || e.tabIndex < 0)) continue;
-    if (type === 'file') {
-      let label = clean(`${own(e)} ${near(e)}`) || e.name || e.id;
-      // Some upload boxes are named only by their button, such as "Add Cover Letter".
-      if (!/resume|résumé|\bcv\b|cover/i.test(label + e.name)) for (let p = e.parentElement, i = 0; p && i < 5 && p.querySelectorAll('input[type=file]').length === 1; p = p.parentElement, i++) { const b = p.querySelector('button'); if (b && clean(b.textContent)) { label = `${label} ${clean(b.textContent)}`; break; } }
-      add(e, 'file', label); continue;
-    }
-    if (type === 'radio' || type === 'checkbox') {
-      const set = type === 'radio' && !e.name && e.closest('[role="radiogroup"], [class*="radio-group" i], fieldset');
-      const same = e.name ? [...document.querySelectorAll(`input[type="${type}"][name="${CSS.escape(e.name)}"]`)] : set ? [...set.querySelectorAll('input[type=radio]')] : [e];
-      if (type === 'checkbox' && same.length === 1) {
-        // Yes/No button pairs often hide a checkbox behind them.
-        const box = e.parentElement, btns = [...(box?.querySelectorAll('button') || [])].filter(b => /^(yes|no)$/i.test(clean(b.textContent)));
-        if (btns.length === 2) { add(box, 'buttons', near(e) || near(box) || own(e), { key: `buttons:${e.name || e.id}`, options: btns.map(b => clean(b.textContent)) }); fields.at(-1).required = isReq(e, fields.at(-1).label); continue; }
-        if (shown(e) || shown(e.closest('label') || e)) { const q = near(e), l = own(e); add(e, 'checkbox', q && l && q !== l ? `${q} - ${l}` : l || q, { options: ['yes'], key: `checkbox:${e.name || e.id}:${l}` }); fields.at(-1).required = e.required || e.getAttribute('aria-required') === 'true'; }
-        continue;
-      }
-      const group = set || type + e.name;
-      if (groups.has(group)) continue;
-      groups.add(group);
-      let box = e.parentElement;
-      while (box && !same.every(x => box.contains(x))) box = box.parentElement;
-      const legend = byIds(box?.closest('[role="radiogroup"],[role="group"]')?.getAttribute('aria-labelledby')) || clean(box?.closest('fieldset')?.querySelector('legend')?.textContent) || near(e) || near(box || e);
-      same.forEach(x => x.setAttribute('data-ap-opt', clean(own(x) || x.value)));
-      add(box, type === 'radio' ? 'radio' : 'checkboxes', legend, { key: `${type}:${e.name || legend}`, options: same.map(x => clean(own(x) || x.value)) });
-      fields.at(-1).required = same.some(x => isReq(x, legend));
-      continue;
-    }
-    if (!shown(e)) continue;
-    const label = own(e) || near(e) || e.placeholder || e.name || '';
-    if (e.tagName === 'SELECT') add(e, 'select', label, { options: [...e.options].filter(o => o.value).map(o => clean(o.textContent)) });
-    else if (e.getAttribute('role') === 'combobox' || e.getAttribute('aria-haspopup') === 'listbox') add(e, 'combobox', label);
-    else add(e, e.tagName === 'TEXTAREA' ? 'textarea' : type || 'text', label, { help: help(e) });
-  }
-  return fields;
 }
 
 async function findForm(page) {
@@ -187,6 +105,11 @@ export function pickPlace(options, value) {
 const EXTRA = /\b(additional|other|supporting|supplementa\w+|extra|optional|more)\b.{0,20}\b(attachments?|documents?|files?|materials?|uploads?)\b/i;
 export const fileKind = f => { const t = `${f.label} ${f.key}`; return /cover/i.test(t) ? 'cover' : /resume|résumé|\bcv\b/i.test(t) ? 'resume' : EXTRA.test(t) ? 'cover' : null; };
 
+/** Some pages have an extra "autofill from resume" box, so real (required, named) ones go first, and a real cover letter box before an "additional documents" one. */
+export const uploadBoxes = fields => fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named);
+/** An optional country right before a phone box is its dialling code: no phone, no country. */
+export const dialCode = (fields, f, given) => { const next = fields[fields.indexOf(f) + 1]; return !f.required && /^country( code)?$/i.test(f.label.trim()) && next?.type === 'tel' && !given(next); };
+
 // A frame that never finishes loading, such as a CAPTCHA, must not hold everything up.
 const within = (promise, other, ms = 3000) => { let t; return Promise.race([promise.catch(() => other), new Promise(r => { t = setTimeout(r, ms, other); })]).finally(() => clearTimeout(t)); };
 // Sites like Lever read the resume first (about 6 seconds) and lose it when submit is pressed before that.
@@ -206,9 +129,11 @@ export async function rejectCookies(page, wait = 0) {
   if (await b.count()) { await b.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); }
 }
 
+/** The same words, whatever the spaces and stars around them. */
+export const sameQuestion = (a, b) => { const words = f => f.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); return words(a) === words(b); };
 /** Some sites give a question a new id on every visit. Finds its answer by the exact question text. When that text is there twice, by its place among them. */
 export function matchAnswers(fields, saved, answers) {
-  const out = { ...answers }, twins = (list, f) => list.filter(x => x.type === f.type && x.label === f.label);
+  const out = { ...answers }, twins = (list, f) => list.filter(x => x.type === f.type && sameQuestion(x, f));
   // rc_select_3 is only a running number, so the same one can be another question next time.
   const known = new Set(saved.map(f => f.key).filter(k => !/rc_select_\d+$/.test(k)));
   for (const f of fields) if (!known.has(f.key) && f.label) { const now = twins(fields, f), was = twins(saved, f); if (now.length === was.length) out[f.key] = answers[was[now.indexOf(f)].key] || ''; }
@@ -243,17 +168,14 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   await rejectCookies(page, 2500);
   const missing = [];
   const attached = new Set();
-  // Some pages have an extra "autofill from resume" slot, so real (required, named) slots go first.
-  const slots = fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named); // a real cover letter box before an "additional documents" one
+  const slots = uploadBoxes(fields);
   for (const f of slots) {
     const file = files[fileKind(f)];
     if (file && !attached.has(file)) { await find(f); await showUpload(page, at(f)); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
     else if (f.required && !attached.has(file)) missing.push(f.label);
   }
   if (files.resume && !attached.has(files.resume)) missing.push('Resume upload');
-  // An optional country right before a phone box is its dialling code: no phone, no country.
-  const dialCode = f => { const next = fields[fields.indexOf(f) + 1]; return !f.required && /^country( code)?$/i.test(f.label.trim()) && next?.type === 'tel' && !given(next); };
-  for (const f of fields.filter(f => f.type !== 'file' && !dialCode(f))) {
+  for (const f of fields.filter(f => f.type !== 'file' && !dialCode(fields, f, given))) {
     const v = given(f);
     try {
       if (!v) { if (f.required) missing.push(f.label); continue; }

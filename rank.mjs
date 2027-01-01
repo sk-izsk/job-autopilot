@@ -73,11 +73,23 @@ const mark = x => ({ score: x.score, tier: x.tier, verdict: x.verdict, reason: x
 const save = x => update(x.id, { ...mark(x), status: 'ranked' });
 const chunks = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
+/** Who gets a turn in this run: your own links, then each source in turn, newest first. Without this, one big source took every place and jobs without a date never got one. */
+export function fairShare(jobs, limit, unseen) {
+  const day = j => (/^\d{4}-\d\d-\d\d/.test(j.posted || '') ? j.posted : j.found_at).slice(0, 10);
+  const out = jobs.filter(j => j.source === 'inbox').slice(0, limit), rest = jobs.filter(j => j.source !== 'inbox').sort((a, b) => day(b).localeCompare(day(a)));
+  let bare = 0; // a job that is only a link skips the quick look and takes a full read, so only a few each time
+  for (const seen of [false, true]) { // those that already had a quick look come last, or they would come back every time
+    const queues = Object.values(Object.groupBy(rest.filter(j => !!j.scored_at === seen && (j.title || ++bare <= unseen)), j => j.source));
+    for (let i = 0; out.length < limit && queues.some(q => q[i]); i++) for (const q of queues) if (q[i] && out.length < limit) out.push(q[i]);
+  }
+  return out;
+}
+
 export async function rank() {
   if (config.run === 'write') return log('Not scoring this time, using the jobs already scored');
   // A full run scores what its own search found. Older leftovers wait until you ask for them.
   const since = config.run === 'older' ? '' : new Date(searched().run || 0).toISOString().slice(0, 19).replace('T', ' ');
-  const fresh = db.prepare(`SELECT * FROM jobs WHERE status='new' ORDER BY source='inbox' DESC, posted DESC`).all().filter(j => config.run === 'links' ? isMyLink(j) : j.source === 'inbox' || j.found_at >= since).filter(j => !j.title || j.source === 'inbox' || (config.profiles.includes(j.profile) && allowed(j))).slice(0, config.maxRankPerRun);
+  const fresh = fairShare(db.prepare(`SELECT * FROM jobs WHERE status='new'`).all().filter(j => config.run === 'links' ? isMyLink(j) : j.source === 'inbox' || j.found_at >= since).filter(j => !j.title || j.source === 'inbox' || (config.profiles.includes(j.profile) && allowed(j))), config.maxRankPerRun, Math.ceil((config.maxFullScore ?? 40) / 4));
   log(`Ranking ${fresh.length} new jobs...`);
   let stopped = null, text = '', count = 0, total = 0, from = 0, to = 0;
   const phase = (t, n, a, b) => { [text, count, total, from, to] = [t, 0, n, a, b]; progress(text, 0, total, from, to); };

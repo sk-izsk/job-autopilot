@@ -71,6 +71,12 @@ export const overviewQuery = queryOptions({
   refetchIntervalInBackground: true,
 })
 
+export const extensionQuery = queryOptions({
+  queryKey: ['extension'],
+  queryFn: () => request<{ code: string; folder: string }>('/api/extension'),
+  staleTime: Infinity,
+})
+
 export const settingsQuery = queryOptions({
   queryKey: ['settings'],
   queryFn: () => request<Settings>('/api/settings'),

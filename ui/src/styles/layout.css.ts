@@ -48,8 +48,8 @@ export const field = style({
   border: `1px solid ${color.line}`,
   borderRadius: radius.field,
   background: color.soft,
-  // Inside a date field the day, month and year get the focus, not the field.
-  ':focus-within': { outline: `3px solid ${color.accent}`, outlineOffset: 2 },
+  // Inside a date field the day, month and year get the focus, not the field. The ring stays within it, away from the text above.
+  ':focus-within': { outline: `3px solid ${color.accent}`, outlineOffset: -2 },
 })
 globalStyle(`textarea${field}`, { minHeight: 96, resize: 'vertical' })
 globalStyle(`${field}::placeholder`, { color: color.dim, opacity: 1 })

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Fill this form</title>
+<style>
+  :root { color-scheme: light dark; --ground: light-dark(#fffaf3, #241a12); --card: light-dark(#f8eadb, #37291d); --text: light-dark(#2b1b10, #f7eadb); --dim: light-dark(#6b5344, #cbb5a1); --go: #f0a02c; --line: light-dark(#dcc4a8, #5a4636); }
+  body { width: 320px; margin: 0; padding: 16px; background: var(--ground); color: var(--text); font: 15px/1.5 system-ui; }
+  h1 { font-size: 16px; margin: 0; } p { margin: 4px 0 12px; } .dim { color: var(--dim); }
+  button, input, select { font: inherit; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; }
+  button { cursor: pointer; border-radius: 22px; font-weight: 600; } button.go { background: var(--go); color: #2b1b10; border-color: transparent; } button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid light-dark(#8a4b00, #f5a62e); outline-offset: -2px; } button.plain { width: auto; min-height: 32px; padding: 4px 0; border: 0; background: none; font-weight: 500; text-decoration: underline; } label { display: block; margin: 12px 0; } label > * { margin-top: 8px; } #status { margin-top: 12px; } ul { margin: 4px 0 0; padding-left: 20px; } [hidden] { display: none !important; }
+</style>
+<form id="connect" hidden>
+  <h1>Connect to jobpilot</h1>
+  <p class="dim">In jobpilot, open Settings, then "Autofill in your own browser", and copy the code.</p>
+  <label>Code <input id="code" type="password" autocomplete="off" required></label>
+  <button class="go">Connect</button>
+</form>
+<main id="main" hidden>
+  <h1 id="title"></h1>
+  <p id="about" class="dim"></p>
+  <button id="other" class="plain">Not this job?</button>
+  <label id="pick">Job <select id="job"></select></label>
+  <button id="fill" class="go">Fill this form</button>
+</main>
+<div id="status" role="status"><p id="text"></p><button id="stop" class="plain" hidden>Stop filling the next pages</button><button id="inside" hidden>Open the form by itself</button><div id="left" hidden><strong>Left for you:</strong><ul id="list"></ul></div></div>
+<script type="module" src="popup.mjs"></script>
+</html>

@@ -25,7 +25,7 @@ export const search = style({
   boxShadow: `inset 0 0 0 1px ${color.line}`,
   cursor: 'pointer',
   transition: `width 0.36s ${ease.out}`,
-  ':focus-within': { outline: `3px solid ${color.accent}`, outlineOffset: 2 },
+  ':focus-within': { outline: `3px solid ${color.accent}`, outlineOffset: -2 },
   selectors: {
     '&:focus-within, &:has(input:not(:placeholder-shown))': { width: 'min(320px, 100%)' },
   },

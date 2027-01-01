@@ -31,7 +31,12 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question, canCo
   const options = question.options ?? []
   const value = toFieldValue(question, saved)
   const state = getFieldState(question, value)
-  const label = getLabel(question)
+  const label = (
+    <>
+      {getLabel(question)}
+      {question.required ? <span className={styles.star}> *</span> : null}
+    </>
+  )
   const suggestion = toSuggestion(question)
   const hint = (
     <span id={hintId} className={styles.hints[state]}>

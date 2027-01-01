@@ -70,7 +70,7 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 ## What it applies to
 
 - `minScore`: jobs from 70 up, until you change it in Settings. `minScoreBySource`: government jobs from 20 up.
-- `maxRankPerRun`: at most 100 new jobs get a quick look per run, and `maxFullScore`: the 40 most promising are read in full.
+- `maxRankPerRun`: at most 100 new jobs get a quick look per run, and `maxFullScore`: the 40 most promising are read in full. Every source gets a turn, newest jobs first. **Score older jobs** goes on with the ones never looked at.
 - `web-search` (the AI's own job search) is off because it uses many tokens and finds little. Add it to `sources` in `config.json` to turn it on.
 - `reapplyAfterDays`: 7 days after you applied, a job whose form is still open comes back as ready, with the same documents. This stops 30 days after the job was first found. Jobs you submitted by hand are not checked.
 - Government jobs come from the official boards listed under `government` in `config.json`. You submit those yourself, because they need your own account.
@@ -83,6 +83,16 @@ Unless you choose Automatic, nothing is submitted until you press **Approve and 
 - `emails`: your main address first, then backups. When a site refuses one, the application is sent again with the next by itself. After the last one it stops and offers `name+1@`, which you approve. If a site says you already applied, the job moves to Applied and nothing is sent again.
 - `jobRules`: your own words on where you want to work. They win over the ranking rules of the crawler.
 - Workday, iCIMS, Taleo and similar sites need your own account for each employer. You get the direct link and your documents, and you submit.
+
+## Autofill in your own browser
+
+For sites that turn the program away or need a login. The extension in `extension/` works in Vivaldi, Chrome and similar browsers, while `jobpilot` is running.
+
+1. Open your browser's extensions page (`vivaldi://extensions` or `chrome://extensions`), turn on **Developer mode**, press **Load unpacked** and choose the `extension` folder.
+2. Copy the code under **Settings > Autofill in your own browser**, click the extension and paste it. Once is enough.
+3. On a job's page press **Open the application page**, go to the form, click the extension, check the job it names and press **Fill this form**. Check the answers and press Submit yourself, then **I already applied** in the dashboard.
+
+It attaches the resume, keeps what you typed, and marks what is left for you in orange. Agreements and passwords are always yours. New questions go to the AI chosen for writing. On a form with several pages you press Next, and it fills the next page by itself until you press **Stop** or 20 minutes pass without a new one. It can read a site only after you click it there. After an update, press the reload icon on the extensions page.
 
 ## Email a recruiter
 

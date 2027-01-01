@@ -1,6 +1,6 @@
 // The review page. Nothing is submitted or emailed unless you press the button for that job here.
 import { writeToRecruiter } from './contacts.mjs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
@@ -11,7 +11,7 @@ import { sameTitle } from './find.mjs';
 import { apply, asksCaptcha, isManualSite, youSubmit } from './form.mjs';
 import { aiChoice, aiFor, allSteps, CANCEL, cancellable, config, DATA, engines, installed, openCodeModels, readIf, RUNS, saveChoices, STEP_NAMES, TASKS, db, canonicalUrl, getJob, INBOX, isMyLink, jobByLink, keepLink, LimitError, log, norm, notice, notices, path, pool, ROOT, run, runCancelled, update, usage } from './lib.mjs';
 import { recent, searched } from './collect.mjs';
-import { allowed, answerPage, cutoff, jobFiles, LAST, prepare, usOnly, waiting } from './prepare.mjs';
+import { allowed, answerBrowser, answerPage, cutoff, jobFiles, LAST, prepare, usOnly, waiting } from './prepare.mjs';
 import { readInFull } from './rank.mjs';
 import { localDay, OUTCOMES, rememberAnswers, swapEmail, takeSlot, writeSheet } from './records.mjs';
 
@@ -20,6 +20,42 @@ export const PORT = Number(process.env.AUTOPILOT_PORT || 5680);
 export const NAME = 'job-autopilot.localhost';
 const token = randomBytes(24).toString('hex');
 const FILES = { 'resume.pdf': 'application/pdf', 'cover_letter.pdf': 'application/pdf', 'resume.tex': 'text/plain; charset=utf-8' };
+
+// ---------- the browser extension ----------
+// It proves itself with a code you copy over once, because every website you visit could try to reach this address.
+const CODE = join(DATA, 'extension-code');
+function extensionCode() {
+  if (!existsSync(CODE)) writeFileSync(CODE, randomBytes(24).toString('hex'), { mode: 0o600 });
+  return readFileSync(CODE, 'utf8').trim();
+}
+const isExtension = given => { const a = Buffer.from(String(given ?? '')), b = Buffer.from(extensionCode()); return a.length === b.length && timingSafeEqual(a, b); };
+/** Which job a page in your own browser belongs to: by its address, or else the job page it was opened from. Never a guess: without either you choose. */
+export function jobForPage(raw, from) {
+  const url = canonicalUrl(raw), all = db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked')`).all();
+  const formAt = j => { try { return canonicalUrl(JSON.parse(j.form).url); } catch { return null; } };
+  const same = all.filter(j => formAt(j) === url), job = jobByLink(url) ?? (same.length === 1 ? same[0] : null) ?? (Number.isInteger(from) ? getJob(from) : null);
+  const here = norm(url), near = j => norm(j.company).length > 2 && here.includes(norm(j.company));
+  const show = j => ({ id: j.id, title: j.title, company: j.company, ready: existsSync(jobFiles(j)['resume.pdf']), day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), near: near(j), applied: j.applied_at ? localDay(j.applied_at) : '' });
+  const choices = all.filter(j => !['submitted', 'skipped', 'dismissed', 'preparing'].includes(j.status)).map(show).filter(j => j.ready).sort((a, b) => b.day.localeCompare(a.day) || b.id - a.id);
+  return { job: job ? show(job) : null, choices, today: localDay(Date.now()) };
+}
+const TYPES = /^(file|select|combobox|buttons|radio|checkbox|checkboxes|textarea|text|email|tel|url|number|date|month|search)$/;
+/** Only the parts of a question the program knows. Passwords are never read or filled. */
+const cleanFields = list => (Array.isArray(list) ? list : []).slice(0, 200).filter(f => TYPES.test(f?.type) && typeof f.key === 'string' && typeof f.label === 'string').map(f => ({ key: f.key.slice(0, 700), label: f.label.slice(0, 600), type: f.type, required: f.required === true, named: f.named === true,
+  help: String(f.help ?? '').slice(0, 1500), options: (Array.isArray(f.options) ? f.options : []).filter(o => typeof o === 'string').slice(0, 300).map(o => o.slice(0, 300)) }));
+// The AI can take longer than a browser lets an extension wait, so it gets a ticket and asks again.
+const tickets = new Map();
+const extension = {
+  look: ({ url, from }) => jobForPage(url, from),
+  fill({ id, fields }) {
+    if (id !== null && !(Number.isInteger(id) && getJob(id))) throw new Error('That job is not in your list any more');
+    const ticket = randomBytes(12).toString('hex');
+    tickets.set(ticket, { busy: true });
+    answerBrowser(id, cleanFields(fields)).catch(e => ({ error: e.message })).then(r => { tickets.set(ticket, r); setTimeout(() => tickets.delete(ticket), 10 * 60_000).unref(); });
+    return { ticket };
+  },
+  result({ ticket }) { const r = tickets.get(ticket); if (!r) throw new Error('jobpilot was restarted. Try again.'); if (r.error) throw new Error(r.error); return r; },
+};
 
 function progressNow() {
   const started = join(DATA, 'running'), f = join(DATA, 'progress.json');
@@ -94,6 +130,8 @@ export function checkSettings(b) {
   return out;
 }
 
+/** A question as a person reads it. Forms saved before kept hidden messages and the choices of a list in it. */
+const tidy = f => { const l = f.label.replace(/\s*No location found\. Try entering a different location\s*(Loading)?/i, '').replace(/(\S)(Select all that apply)/, '$1 $2'); return (f.options?.length ? l.replace(/(\S)\s*Select\s?\.\.\.[^]*$/, '$1') : l).replace(/\s*[*✱]+\s*$/, '').trim() || f.label; };
 const AGREES = /arbitrat|\bagree|certif|acknowledg|consent/i;
 /** Ready with nothing left for a person: a form it can fill, every required answer there, no warning. */
 function isComplete(j, form, prep) {
@@ -106,8 +144,8 @@ function publicJob(j) {
   const { answers, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
   return { id: j.id, day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
     status: j.status, canRestore: !!j.saved_from, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
-    formUrl: form?.url, refused: !!form?.refused, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${f.label} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
-    questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: f.label, help: f.help, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
+    formUrl: form?.url, refused: !!form?.refused, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${tidy(f)} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
+    questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: tidy(f), help: f.help, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
 }
 
 function markApplied(j, how) {
@@ -256,7 +294,7 @@ const actions = {
     const clean = {};
     for (const f of form.fields) if (typeof answers?.[f.key] === 'string') clean[f.key] = answers[f.key];
     const blank = form.fields.filter(f => f.required && !f.page && f.type !== 'file' && !clean[f.key]?.trim());
-    if (blank.length) throw new Error(`Still needs an answer: ${blank.map(f => f.label).join('; ')}`);
+    if (blank.length) throw new Error(`Still needs an answer: ${blank.map(tidy).join('; ')}`);
     if (!process.env.AUTOPILOT_PRACTICE) takeSlot(form.url);
     rememberAnswers(form.fields, prep.answers, clean, j);
     for (const k in clean) prep.answers[k] = { value: clean[k], why: '' };
@@ -397,7 +435,9 @@ export function serve(onFinish, onStart) {
       const file = /^\/files\/(\d+)\/([\w.]+)$/.exec(url.pathname);
 const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.method === 'GET' && doc && existsSync(jobFiles(doc)[file[2]])) { const f = jobFiles(doc)[file[2]]; return send(200, readFileSync(f), FILES[file[2]], { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(basename(f))}` }); }
-      if (req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
+      const ext = /^\/api\/extension\/(look|fill|result)$/.exec(url.pathname)?.[1];
+      if (ext && !isExtension(req.headers['x-extension'])) return send(403, { error: 'That code is not right. Copy it again from Settings.' });
+      if (!ext && req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
         practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), cancelling: existsSync(join(DATA, 'running')) && runCancelled(), progress: progressNow(), notices: notices(),
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked') ORDER BY score DESC`).all().map(publicJob) });
@@ -406,12 +446,14 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (req.method === 'GET' && url.pathname === '/api/scored') return send(200, { jobs: scoredJobs(), waiting: unscoredLinks() });
       const posting = /^\/api\/scored\/(\d+)$/.exec(url.pathname);
       if (req.method === 'GET' && posting) return send(200, { description: getJob(Number(posting[1]))?.description || '' });
+      if (req.method === 'GET' && url.pathname === '/api/extension') return send(200, { code: extensionCode(), folder: join(ROOT, 'extension') });
       if (req.method === 'GET' && url.pathname === '/api/models') return send(200, await allModels());
       if (req.method === 'GET' && url.pathname === '/api/usage') return send(200, usage([1, 7, 30].find(n => n === Number(url.searchParams.get('days'))) || 1));
       if (req.method !== 'POST') return send(404, { error: 'not found' });
       let raw = '';
       for await (const c of req) { raw += c; if (raw.length > 500_000) return send(413, { error: 'Too long' }); }
       const body = JSON.parse(raw || '{}');
+      if (ext) return send(200, extension[ext](body));
       if (url.pathname === '/api/link') {
         const { links, bad } = splitLinks(body.urls);
         if (!links.length) throw new Error('Paste at least one full link, starting with https://');
