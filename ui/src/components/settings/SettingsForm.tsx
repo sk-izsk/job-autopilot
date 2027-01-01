@@ -2,6 +2,7 @@ import type { Engine, SendMode, Settings } from '@app-types/api'
 import { Button } from '@components/common/Button'
 import { AiCard } from '@components/settings/AiCard'
 import { ApifyCard } from '@components/settings/ApifyCard'
+import { ExtensionCard } from '@components/settings/ExtensionCard'
 import { NumberSetting } from '@components/settings/NumberSetting'
 import { Option } from '@components/settings/Option'
 import { Pick } from '@components/settings/Pick'
@@ -125,6 +126,7 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({ settings, engines })
       </SettingsCard>
       <AiCard form={form} engines={engines} settings={settings} />
       <ApifyCard />
+      <ExtensionCard />
       <SettingsCard
         title="Google Sheet"
         note="Optional. Without this, the Google Sheet button opens a new, empty sheet each time"

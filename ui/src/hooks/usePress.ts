@@ -1,3 +1,4 @@
+import { ApiError } from '@services/api'
 import { showToast } from '@stores/toastStore'
 import { useRef, useState } from 'react'
 
@@ -18,7 +19,7 @@ export const usePress = (onPress: (() => unknown) | undefined) => {
     try {
       await onPress()
     } catch (error) {
-      showToast((error as Error).message)
+      showToast((error as Error).message, true, error instanceof ApiError ? error.jobId : undefined)
     } finally {
       isBusyNow.current = false
       setIsBusy(false)

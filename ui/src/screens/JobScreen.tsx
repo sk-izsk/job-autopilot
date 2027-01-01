@@ -10,7 +10,7 @@ const JobScreen: React.FC = () => {
   const { overview, jobs } = useOverview()
   const job = jobs.find((item) => String(item.id) === id)
 
-  // Skipped, or an old link.
+  // An old link.
   if (overview && !job) {
     return <Navigate to={PATHS.home} replace />
   }

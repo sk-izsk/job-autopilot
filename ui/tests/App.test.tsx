@@ -1,8 +1,10 @@
 import App from '@/App'
+import type { ScoredJob } from '@app-types/api'
 import { useDraftStore } from '@stores/draftStore'
 import { makeJob, makeQuestion, SETTINGS, startFakeProgram } from '@tests/fakeProgram'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { getToday } from '@utils/dates'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const open = (address = '') => {
@@ -93,7 +95,7 @@ describe('nothing is sent by accident', () => {
   it('has a Stop sending button on every screen while sending is automatic', async () => {
     const program = startFakeProgram([makeJob()], { auto: true })
 
-    for (const address of ['', '#7', '#all', '#settings', '#usage']) {
+    for (const address of ['', '#7', '#all', '#scored', '#settings', '#usage']) {
       const page = open(address)
 
       expect(await screen.findByRole('button', { name: 'Stop sending' })).toBeVisible()
@@ -153,9 +155,9 @@ describe('hold to confirm', () => {
     const user = useFastClock()
     const program = startFakeProgram([makeJob()])
     open('#7')
-    const button = await screen.findByRole('button', { name: 'Hold to skip this job' })
+    const button = await screen.findByRole('button', { name: 'Hold to save for later' })
 
-    return { user, button, getSkips: () => program.getPosts('/api/jobs/7/skip').length }
+    return { user, button, getSkips: () => program.getPosts('/api/jobs/7/later').length }
   }
 
   it('does nothing for a click or when you let go too early', async () => {
@@ -386,7 +388,340 @@ describe('job links', () => {
     expect(program.getPosts('/api/link')).toEqual([
       { path: '/api/link', body: { urls: 'https://a.com/1,2 nope' } },
     ])
-    expect(screen.getByText(/1 link saved for the next run. Still in the box/)).toBeVisible()
+    expect(screen.getByText(/1 link saved\. .*Still in the box/)).toBeVisible()
+  })
+})
+
+describe('running only your links', () => {
+  it('shows the button once a link is added, and starts that run', async () => {
+    const program = startFakeProgram()
+    let links = 0
+    program.answer('/api/settings', () => ({ ...SETTINGS, links }))
+    program.answer('/api/link', () => {
+      links = 1
+      return { added: 1, known: [], bad: [] }
+    })
+    program.answer('/api/start', () => ({ notes: [] }))
+    open()
+
+    await screen.findByRole('button', { name: 'Find new jobs' })
+    expect(screen.queryByRole('button', { name: /Run only my links/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Add job links' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Job links' }), {
+      target: { value: 'https://a.com/1' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Add links' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Run only my links (1)' }))
+
+    expect(program.getPosts('/api/start')).toEqual([
+      { path: '/api/start', body: { run: 'links', again: false } },
+    ])
+  })
+})
+
+describe('scored jobs', () => {
+  const scored = (part: Partial<ScoredJob>): ScoredJob => ({
+    id: 1,
+    day: getToday(),
+    url: 'https://jobs.example.com/1',
+    title: 'React engineer',
+    company: 'Near Miss',
+    score: 64,
+    reason: 'Asks for Rust',
+    quick: false,
+    lowest: 65,
+    mine: false,
+    ...part,
+  })
+
+  it('shows a pasted link before it has a score, and can score it', async () => {
+    const program = startFakeProgram()
+    const url = 'https://jobs.example.com/new'
+    program.answer('/api/scored', () => ({ jobs: [], waiting: [{ url, title: '', company: '' }] }))
+    program.answer('/api/start', () => ({ notes: [] }))
+    open('#scored')
+
+    expect(await screen.findByRole('link', { name: url })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Added by you (1)' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Run only my links' }))
+    expect(program.getPosts('/api/start')[0].body).toMatchObject({ run: 'links' })
+  })
+
+  it('shows why a job was left out, and writes only the ones you tick', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/scored', () => ({
+      jobs: [
+        scored({ applied: { day: '2026-12-28', same: true } }),
+        scored({
+          id: 2,
+          company: 'Quick Co',
+          quick: true,
+          mine: true,
+          applied: { day: '2026-12-28', same: false },
+        }),
+        scored({ id: 3, company: 'Old Co', day: '2020-01-01' }),
+      ],
+    }))
+    program.answer('/api/scored/1', () => ({ description: 'The whole posting' }))
+    program.answer('/api/write', () => ({ writing: 1, failed: [] }))
+    open('#scored')
+
+    expect(await screen.findByText(/Below your lowest score \(65\)/)).toBeVisible()
+    expect(screen.getByText(/Only a quick look/)).toBeVisible()
+    expect(screen.queryByText(/Old Co/)).toBeNull()
+    expect(screen.getAllByText('Added by you')).toHaveLength(1)
+    expect(screen.getByText(/^You applied on .*Dec 28/)).toBeVisible()
+    expect(screen.getByText(/^Applied for another job here on .*Dec 28/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Write/ })).toBeNull()
+
+    const onlyMine = screen.getByRole('button', { name: 'Added by you (1)' })
+    await userEvent.click(onlyMine)
+    expect(screen.queryByText(/Near Miss/)).toBeNull()
+    expect(screen.getByText(/Quick Co/)).toBeVisible()
+    await userEvent.click(onlyMine)
+
+    await userEvent.click(screen.getByText(/Near Miss/))
+    expect(await screen.findByText('The whole posting')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'I already applied' }))
+    expect(program.getPosts('/api/jobs/1/applied')).toHaveLength(1)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'React engineer at Near Miss' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Write 1 application' }))
+    expect(program.getPosts('/api/write')).toEqual([{ path: '/api/write', body: { ids: [1] } }])
+    expect(await screen.findByRole('button', { name: 'Find new jobs' })).toBeVisible()
+  })
+})
+
+describe('dragging on the board', () => {
+  const dataTransfer = { setData: () => undefined, setDragImage: () => undefined }
+  const drag = (from: Element, to: Element) => {
+    fireEvent.dragStart(from, { dataTransfer })
+    fireEvent.dragOver(to, { dataTransfer })
+    fireEvent.drop(to, { dataTransfer })
+  }
+  const getColumns = () =>
+    screen
+      .getAllByRole('region')
+      .map((region) => region.getAttribute('aria-label'))
+      .filter((name) => ['Needs you', 'Ready', 'On its way', 'Applied'].includes(name ?? ''))
+
+  it('opens a dropped job at the first required answer that is missing, and changes nothing', async () => {
+    const program = startFakeProgram([
+      makeJob({
+        questions: [
+          makeQuestion({ value: 'Alex' }),
+          makeQuestion({ key: 'nick', label: 'Nickname', required: false }),
+          makeQuestion({ key: 'source', label: 'How did you hear about us?' }),
+        ],
+      }),
+    ])
+    open()
+
+    const card = await screen.findByRole('link', { name: /Frontend engineer/ })
+    drag(card, screen.getByRole('region', { name: 'Ready' }))
+    expect(screen.queryByText('Answers for the form')).toBeNull()
+    drag(card, screen.getByRole('region', { name: 'Applied' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /How did you hear/ })).toHaveFocus(),
+    )
+    expect(program.posts).toHaveLength(0)
+  })
+
+  it('skips, saves and moves back a job with only the drop', async () => {
+    const program = startFakeProgram([
+      makeJob(),
+      makeJob({ id: 8, title: 'Old one', status: 'dismissed', canRestore: true }),
+      makeJob({ id: 9, title: 'Busy one', status: 'submitting' }),
+    ])
+    open()
+    const getColumn = (name: string) => screen.getByRole('region', { name })
+
+    drag(await screen.findByRole('link', { name: /Frontend engineer/ }), getColumn('Skipped'))
+    await waitFor(() => expect(program.getPosts('/api/jobs/7/skip')).toHaveLength(1))
+    drag(screen.getByRole('link', { name: /Old one/ }), getColumn('Ready'))
+    await waitFor(() => expect(program.getPosts('/api/jobs/8/restore')).toHaveLength(1))
+    drag(screen.getByRole('link', { name: /Busy one/ }), getColumn('Skipped'))
+    expect(await screen.findByText(/being written or sent right now/)).toBeVisible()
+    expect(program.getPosts('/api/jobs/9/skip')).toHaveLength(0)
+  })
+
+  it('goes to the missing answer when the program refuses to send', async () => {
+    const program = startFakeProgram([makeJob({ questions: [makeQuestion({ label: 'Salary' })] })])
+    program.answer('/api/jobs/7/approve', () => {
+      throw new Error('Still needs an answer: Salary')
+    })
+    open('#7')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve and submit' }))
+    expect(await screen.findByText('Still needs an answer: Salary')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: /Salary/ })).toHaveFocus()
+  })
+
+  it('moves a column with the mouse or the arrow keys, and remembers it', async () => {
+    startFakeProgram([makeJob()])
+    open()
+
+    const heading = await screen.findByRole('heading', { name: /^Applied/ })
+    drag(heading, screen.getByRole('region', { name: 'Needs you' }))
+    expect(getColumns()).toEqual(['Applied', 'Needs you', 'Ready', 'On its way'])
+
+    const grip = screen.getByRole('button', { name: /^Move Applied/ })
+    grip.focus()
+    await userEvent.keyboard('{ArrowLeft}{ArrowRight}')
+    expect(getColumns()).toEqual(['Needs you', 'Applied', 'Ready', 'On its way'])
+    expect(grip).toHaveFocus()
+    expect(JSON.parse(localStorage.getItem('columns') ?? '')).toEqual([
+      ...getColumns(),
+      'Saved for later',
+      'Skipped',
+    ])
+  })
+})
+
+describe('jobs that leave the normal path', () => {
+  it('always shows the Saved for later and Skipped columns, and does not count their jobs', async () => {
+    const program = startFakeProgram([makeJob()])
+    open()
+    await screen.findByRole('region', { name: 'Ready' })
+    expect(screen.getByRole('region', { name: 'Saved for later' })).toHaveTextContent(
+      'Nothing saved',
+    )
+    expect(screen.getByRole('region', { name: 'Skipped' })).toHaveTextContent('Nothing skipped')
+    cleanup()
+
+    program.overview.jobs = [makeJob(), makeJob({ id: 8, title: 'Old one', status: 'dismissed' })]
+    open()
+    const column = await screen.findByRole('region', { name: 'Saved for later' })
+    expect(within(column).getByRole('link', { name: /Old one/ })).toBeVisible()
+    expect(screen.getByText('0 of 1 applied')).toBeVisible()
+  })
+
+  it('goes back to the board after saving for later', async () => {
+    useFastClock()
+    const program = startFakeProgram([makeJob()])
+    program.answer('/api/jobs/7/later', () => {
+      program.overview.jobs = [makeJob({ status: 'dismissed' })]
+    })
+    open('#7')
+    await screen.findByRole('button', { name: 'Hold to save for later' })
+    await hold('Hold to save for later')
+
+    const column = await screen.findByRole('region', { name: 'Saved for later' })
+    expect(await within(column).findByRole('link', { name: /Frontend engineer/ })).toBeVisible()
+  })
+
+  it('deletes a job from its card, only when held', async () => {
+    useFastClock()
+    const program = startFakeProgram([makeJob(), makeJob({ id: 8, status: 'submitting' })])
+    program.answer('/api/jobs/7/delete', () => {
+      program.overview.jobs = []
+    })
+    open()
+    // The one being sent has no such button.
+    const button = await screen.findByRole('button', { name: 'Hold to delete Frontend engineer' })
+    fireEvent.pointerDown(button, { button: 0 })
+    fireEvent.pointerUp(button)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(program.getPosts('/api/jobs/7/delete')).toHaveLength(0)
+    await hold('Hold to delete Frontend engineer')
+    expect(program.getPosts('/api/jobs/7/delete')).toHaveLength(1)
+    expect(await screen.findByText('Deleted: Frontend engineer')).toBeVisible()
+  })
+
+  it('leads to the other job when a link already belongs to it', async () => {
+    const program = startFakeProgram([
+      makeJob({ status: 'manual', canSubmit: false }),
+      makeJob({ id: 8, title: 'Other job', status: 'skipped' }),
+    ])
+    vi.mocked(fetch).mockImplementation(
+      (
+        (original) => async (path: string, options: RequestInit) =>
+          path === '/api/jobs/7/link'
+            ? Response.json({ error: 'That link belongs to Other job', jobId: 8 }, { status: 400 })
+            : original(path, options)
+      )(
+        vi.mocked(fetch).getMockImplementation() as (
+          path: string,
+          options: RequestInit,
+        ) => Promise<Response>,
+      ) as typeof fetch,
+    )
+    open('#7')
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'Link to the application page' }),
+      'https://x.com/1',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Fill this form for me' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Open that job' }))
+    expect(await screen.findByRole('heading', { name: 'Other job' })).toBeVisible()
+    expect(program.overview.jobs).toHaveLength(2)
+  })
+
+  it('keeps skipped jobs in a column of their own', async () => {
+    useFastClock()
+    const program = startFakeProgram([makeJob()])
+    program.answer('/api/jobs/7/skip', () => {
+      program.overview.jobs = [makeJob({ status: 'skipped' })]
+    })
+    open('#7')
+    await screen.findByRole('button', { name: 'Hold to skip' })
+    await hold('Hold to skip')
+
+    const column = await screen.findByRole('region', { name: 'Skipped' })
+    expect(await within(column).findByRole('link', { name: /Frontend engineer/ })).toBeVisible()
+  })
+
+  it('moves a saved job back only when the program knows where it was', async () => {
+    const program = startFakeProgram([makeJob({ status: 'dismissed', canRestore: true })])
+    program.answer('/api/jobs/7/restore', () => {
+      program.overview.jobs = [makeJob()]
+    })
+    open('#7')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Move back' }))
+    expect(await screen.findByRole('button', { name: 'Approve and submit' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Move back' })).toBeNull()
+  })
+
+  it('offers the written email when the employer takes no form', async () => {
+    startFakeProgram([
+      makeJob({
+        canSubmit: false,
+        email_to: 'work@example.com',
+        email_subject: 'Work',
+        email_body: 'Hi',
+      }),
+    ])
+    open('#7')
+
+    expect(await screen.findByRole('region', { name: 'Apply by email' })).toHaveTextContent(
+      'work@example.com',
+    )
+    expect(screen.getByRole('button', { name: 'Send email with resume' })).toBeVisible()
+  })
+
+  it('does not offer to fill a form on a site that blocks the program', async () => {
+    startFakeProgram([makeJob({ canSubmit: false, refused: true })])
+    open('#7')
+
+    expect(await screen.findByText(/This site blocks programs/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Open the application page' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Fill this form for me' })).toBeNull()
+  })
+
+  it('lets you copy the answers after a site refused the window', async () => {
+    startFakeProgram([
+      makeJob({
+        status: 'your_turn',
+        message: 'The site refused this window, so it did not take your application.',
+        questions: [makeQuestion({ value: 'Alex' })],
+      }),
+    ])
+    open('#7')
+
+    expect(await screen.findByRole('button', { name: 'Copy Full name' })).toBeVisible()
+    expect(screen.getByRole('link', { name: /Open the form in your own browser/ })).toBeVisible()
   })
 })
 
@@ -602,6 +937,31 @@ describe('the program', () => {
 
     expect(await screen.findByText(/^1 ready/)).toBeVisible()
     expect(program.posts).toHaveLength(0)
+  })
+
+  it('cancels a run only when you hold the button', async () => {
+    useFastClock()
+    const program = startFakeProgram([], { running: true })
+    program.answer('/api/cancel', () => {
+      program.overview.cancelling = true
+    })
+    open()
+
+    const button = await screen.findByRole('button', { name: 'Hold to cancel' })
+    fireEvent.pointerDown(button, { button: 0 })
+    fireEvent.pointerUp(button)
+    expect(program.getPosts('/api/cancel')).toHaveLength(0)
+    await hold('Hold to cancel')
+    expect(program.getPosts('/api/cancel')).toHaveLength(1)
+    await waitForNews()
+    expect(screen.queryByRole('button', { name: 'Hold to cancel' })).toBeNull()
+  })
+
+  it('offers to cancel writing outside a run', async () => {
+    startFakeProgram([makeJob({ status: 'preparing' })])
+    open()
+
+    expect(await screen.findByRole('button', { name: 'Hold to cancel' })).toBeVisible()
   })
 
   it('does not offer a second run while one is going', async () => {

@@ -8,7 +8,7 @@ import { showToast } from '@stores/toastStore'
 import { box, dim, row } from '@styles/layout.css'
 import { countGoodEnough, countOlder } from '@utils/settings'
 import { plural } from '@utils/text'
-import { History, PenLine, Search } from 'lucide-react'
+import { History, Link as LinkIcon, PenLine, Search } from 'lucide-react'
 import React, { useState } from 'react'
 import { Link } from 'react-router'
 
@@ -20,7 +20,7 @@ const SEND_TEXTS = {
 }
 
 export const HomeStart: React.FC<{ settings: Settings }> = ({ settings }) => {
-  const { profiles, limit, minScore, send, recent, last } = settings
+  const { profiles, limit, minScore, send, recent, last, links = 0 } = settings
   const refresh = useRefresh()
   const [problem, setProblem] = useState('')
   const good = countGoodEnough(settings)
@@ -55,6 +55,12 @@ export const HomeStart: React.FC<{ settings: Settings }> = ({ settings }) => {
           <Search />
           Find new jobs
         </Button>
+        {links > 0 ? (
+          <Button onPress={() => start('links')}>
+            <LinkIcon />
+            Run only my links ({links})
+          </Button>
+        ) : null}
         {good > 0 ? (
           <Button onPress={() => start('write')}>
             <PenLine />

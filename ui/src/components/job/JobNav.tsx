@@ -4,19 +4,20 @@ import { useToday } from '@hooks/useClock'
 import { useOverview } from '@hooks/useOverview'
 import { getJobPath, PATHS } from '@routes/paths'
 import { useListStore } from '@stores/listStore'
-import { getBoardOrder } from '@utils/jobs'
+import { getBoardOrder, getNextJob, sortStages } from '@utils/jobs'
 import { toWords } from '@utils/text'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import React from 'react'
 import { Link } from 'react-router'
 
-/** Back to the board, or on to the job that comes after this one there. */
+/** Back to the board, or on to the next one there that needs you. */
 export const JobNav: React.FC<{ jobId: number }> = ({ jobId }) => {
   const { jobs } = useOverview()
   const day = useListStore((state) => state.day)
   const search = useListStore((state) => state.search)
-  const order = getBoardOrder(jobs, toWords(search), day, useToday())
-  const next = order[order.findIndex(({ id }) => id === jobId) + 1]
+  const columns = useListStore((state) => state.columns)
+  const order = getBoardOrder(jobs, toWords(search), day, useToday(), sortStages(columns))
+  const next = getNextJob(order, jobId)
 
   return (
     <nav className={styles.nav} aria-label="Between jobs">

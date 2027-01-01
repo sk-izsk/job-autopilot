@@ -1,8 +1,8 @@
 // npm test: runs against a fake application site and a fake AI. Never contacts an employer.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -13,15 +13,15 @@ process.env.AUTOPILOT_PORT = '5689';
 process.env.AUTOPILOT_ENGINE = 'claude';
 process.env.AUTOPILOT_NO_APIFY = '1'; // tests never spend credits
 const { addJob, aiFor, profileOf, allSteps, ask, canonicalUrl, checkSteps, config, db, engines, getJob, LimitError, update, useChoices, wrongShape, obj, list, str, usage } = await import('./lib.mjs');
-const { apply, readForm } = await import('./form.mjs');
+const { apply, isRefusal, readForm } = await import('./form.mjs');
 
 const { findDirect, sameTitle } = await import('./find.mjs');
-const { cleanUp, jobFiles, offerAgain, pdf, prepare, safeName } = await import('./prepare.mjs');
+const { cleanUp, jobFiles, offerAgain, pdf, prepare, prepareAll, safeName } = await import('./prepare.mjs');
 const { answersFor, leaked, recallAnswers, rememberAnswers, SHEET, siteOf, takeSlot, writeSheet } = await import('./records.mjs');
-const { serve, PORT } = await import('./server.mjs');
+const { serve, NAME, PORT } = await import('./server.mjs');
 const { parsePipeline } = await import('./sources/career-ops.mjs');
 
-const received = [];
+const received = []; let focused = 0;
 const page = body => `<!doctype html><title>Job</title>${body}`;
 const FORM = (extra = '') => page(`<h1>Engineer</h1><form method="post" action="/submit" enctype="multipart/form-data">
 <label for="n">Full name *</label><input id="n" name="name" required>
@@ -30,12 +30,13 @@ const FORM = (extra = '') => page(`<h1>Engineer</h1><form method="post" action="
 <label for="c">Country *</label><select id="c" name="country" required><option value="">Pick</option><option value="ca">Canada</option><option value="us">USA</option></select>
 <fieldset><legend>Need sponsorship? *</legend><label><input type="radio" name="visa" value="1" required>Yes</label><label><input type="radio" name="visa" value="0">No</label></fieldset>
 <label for="city">City *</label><input id="city" role="combobox" name="city" required autocomplete="off"><input name="trap" aria-hidden="true" tabindex="-1"><ul id="opts" hidden><li role="option">Montréal</li><li role="option">Toronto</li></ul>
-<label for="w">Why us?</label><textarea id="w" name="why"></textarea>${extra}
+<label for="w">Why us?</label><textarea id="w" name="why" aria-describedby="wh"></textarea><small id="wh">Two sentences at most</small>${extra}
 <button type="submit">Submit application</button></form>
 <script>city.onfocus=city.onclick=()=>opts.hidden=false;opts.onclick=e=>{city.value=e.target.textContent;opts.hidden=true};city.onkeydown=e=>{if(e.key==='Escape')opts.hidden=true}</script>`);
 const site = createServer((req, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   if (req.url === '/submit') { let b = ''; req.setEncoding('latin1'); req.on('data', d => (b += d)); req.on('end', () => { received.push(b); res.end(page('<p>Thank you for applying!</p>')); }); return; }
+  if (req.url === '/story') return res.end(FORM('<div class="x-field-entry"><label for="s">Choose one to share with us (150 words max)</label><div class="x-description"><ul><li><p><b>Something you</b> built</p></li><li><p>Surprise us.</p></li></ul></div><textarea id="s" name="story"></textarea><button type="button">Clear</button></div>'));
   if (req.url === '/cookies') return res.end(FORM().replace('</form>', '</form><div id="ck" style="position:fixed;inset:0;z-index:9;background:#fff"><button type="button" onclick="document.title=\'accepted\'">Accept All</button><button type="button" onclick="ck.remove()">Reject All</button></div>'));
   if (req.url === '/rebuild') return res.end(FORM().replace('</form>', '</form><script>setTimeout(() => document.querySelectorAll("[data-ap]").forEach(e => e.removeAttribute("data-ap")), 1500)</script>'));
   if (req.url === '/twice') return res.end(FORM().replace('action="/submit"', 'action="/applied"'));
@@ -59,8 +60,12 @@ const site = createServer((req, res) => {
   if (req.url === '/used') return res.end(FORM().replace('action="/submit"', 'action="/refuse"'));
   if (req.url === '/refuse') { req.resume(); return res.end(page('<p>This email address has already been used to apply.</p>')); }
   if (req.url === '/board') return res.end(page('<a href="/job">Apply now</a>'));
-  if (req.url === '/extra') return res.end(FORM('<label for="s">Salary *</label><input id="s" name="salary" required>'));
+  if (req.url === '/extra') return res.end(FORM('<label for="s">Salary *</label><input id="s" name="salary" required onfocus="fetch(`/focused`)">'));
+  if (req.url === '/mail') return res.end('<h1>Engineer</h1><a href="mailto:work@tiny.example?subject=Work%20here">Apply now</a><p>Questions? Write to dana@tiny.example</p><footer><a href="mailto:sales@tiny.example">Sales</a></footer>');
+  if (req.url === '/refuses') return res.end(FORM('').replace('<form', `<form onsubmit="event.preventDefault(); document.body.append('There was an error verifying your application. Please try again.')"`));
+  if (req.url === '/focused') { focused++; return res.end(); }
   if (req.url === '/tab') return res.end(page('<a href="#x">Apply for this job</a><button onclick="window.open(\'/job\')">Apply Now</button>'));
+  if (req.url === '/denied') { res.statusCode = 403; return res.end('<title>Access Denied</title><h1>Access Denied</h1>You do not have permission.'); }
   if (req.url === '/none') return res.end(page('<p>Email us</p>'));
   res.end(FORM());
 }).listen(0, '127.0.0.1');
@@ -74,6 +79,15 @@ after(() => { for (const s of [site, review]) { s?.close(); s?.closeAllConnectio
 test('links are cleaned and duplicates dropped', () => {
   assert.equal(canonicalUrl('https://x.com/jobs/1/?utm_source=a&gh_jid=5#top'), 'https://x.com/jobs/1/?gh_jid=5');
   assert.equal(canonicalUrl('https://jobs.lever.co/a/b/apply'), 'https://jobs.lever.co/a/b');
+  for (const [from, to] of [
+    ['https://jobs.ashbyhq.com/a/b-1?utm_source=linkedinpaid', 'https://jobs.ashbyhq.com/a/b-1'],
+    ['https://x.com/apply?jobSeqNo=M1&utm_source=linkedin&step=1&trackingId=z&refId=y', 'https://x.com/apply?jobSeqNo=M1'],
+    ['https://x.com/careers?ashby_jid=c6&source=&user_id=3', 'https://x.com/careers?ashby_jid=c6'],
+    ['https://x.com/career?career_job_req_id=77&company=C', 'https://x.com/career?career_job_req_id=77'],
+    ['https://x.com/#/jobs/12', 'https://x.com/#/jobs/12'],
+    ['https://ca.indeed.com/jobs?q=dev&vjk=ab12', 'https://ca.indeed.com/viewjob?jk=ab12'],
+    ['https://www.linkedin.com/safety/go/?url=https%3A%2F%2Fx.com%2Fjobs%2F1%3Futm_source%3Dli&trk=q', 'https://x.com/jobs/1'],
+  ]) { assert.equal(canonicalUrl(from), to); assert.equal(canonicalUrl(to), to, 'cleaning twice changes nothing'); }
   assert.throws(() => canonicalUrl('javascript:alert(1)'));
   assert.equal(addJob({ url: 'https://a.com/1', title: 'Dev', company: 'Acme', source: 't' }), true);
   assert.equal(addJob({ url: 'https://a.com/1?utm_source=x', title: 'Other', company: 'B', source: 't' }), false);
@@ -93,7 +107,9 @@ test('form is read, also through an Apply link', async () => {
   assert.equal(by('trap'), undefined, 'hidden bot trap is left alone');
   assert.deepEqual(by('city').options, ['Montréal', 'Toronto']);
   assert.ok((await readForm(`${base}/tab`)).fields);
-  assert.equal((await readForm(`${base}/none`)).fields, null);
+  const none = await readForm(`${base}/none`); assert.equal(none.fields, null); assert.equal(none.refused, false);
+  assert.equal((await readForm(`${base}/denied`)).refused, true, 'a site that blocks the program');
+  assert.ok(!isRefusal('Engineer', 'Access denied errors are what you will fix. '.repeat(50)), 'a posting that talks about it');
 });
 test('practice never submits, approval submits once', async () => {
   const p = await apply({ url: `${base}/job`, answers, files: { resume }, submit: false });
@@ -193,7 +209,7 @@ test('daily limit counts a whole application system, and resets the next day', (
   db.exec("UPDATE sends SET at=datetime('now','-1 day')"); takeSlot('https://job-boards.greenhouse.io/b');
 });
 test('a pasted link of a known job is only reported, a new one is saved once', async () => {
-  const { addLinks, checkSettings } = await import('./server.mjs'), { jobByLink, keepLink, notices } = await import('./lib.mjs');
+  const { addLinks, checkSettings, unscoredLinks } = await import('./server.mjs'), { isMyLink, jobByLink, keepLink, notices } = await import('./lib.mjs');
   const file = join(mkdtempSync(join(tmpdir(), 'inbox-')), 'links.txt');
   try {
     addJob({ url: 'https://ca.linkedin.com/jobs/view/web-developer-at-known-co-4412345678', title: 'Web developer', company: 'Known Co', source: 'google', score: 41, verdict: 'Skip' });
@@ -203,8 +219,9 @@ test('a pasted link of a known job is only reported, a new one is saved once', a
     assert.equal(jobByLink('https://www.linkedin.com/jobs/view/412345678'), undefined, 'a shorter number is another job');
     const r = addLinks(['https://www.linkedin.com/jobs/view/4412345678', 'https://known.example/jobs/2', 'https://fresh.example/a', 'https://fresh.example/a?utm_source=x'], file);
     assert.equal(readFileSync(file, 'utf8'), 'https://fresh.example/a\n');
+    assert.deepEqual(unscoredLinks(file).map(l => l.url), ['https://fresh.example/a', 'https://known.example/jobs/2'], 'saved links show before they have a score');
     assert.equal(r.added, 1); assert.equal(r.known.length, 3); assert.match(r.known[0].text, /Scored 41, below/); assert.match(r.known[1].text, /goes first/); assert.match(r.known[2].text, /Already saved/);
-    assert.equal(jobByLink('https://known.example/jobs/2').source, 'inbox'); assert.equal(notices()[0].text, r.known[2].text);
+    assert.equal(jobByLink('https://known.example/jobs/2').source, 'inbox'); assert.ok(isMyLink(jobByLink('https://known.example/jobs/2'))); assert.equal(notices()[0].text, r.known[2].text);
     keepLink('https://old.example/9', known.id); assert.equal(jobByLink('https://old.example/9').id, known.id, 'a job that moved is still found');
   } finally { db.prepare("DELETE FROM jobs WHERE company='Known Co'").run(); }
   assert.equal(checkSettings({ sheetUrl: 'https://docs.google.com/spreadsheets/d/a_B-1/edit?gid=0#gid=0' }).sheetUrl, 'https://docs.google.com/spreadsheets/d/a_B-1/edit');
@@ -372,6 +389,16 @@ test('never presses the Submit of another form, and asks when it cannot tell', a
   for (const p of ['/feedback-only', '/loose']) { const states = []; const x = await apply({ url: `${base}${p}`, answers, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) }); assert.equal(x.status, 'unconfirmed', p); assert.match(states.join(), /which button/, p); }
   assert.equal(received.length, n + 1);
 });
+test('the window opens at the question that is still open', async () => {
+  const was = focused; await apply({ url: `${base}/extra`, answers, files: { resume }, submit: true, waitForPerson: 1500 }); assert.equal(focused, was + 1);
+});
+test('an address behind an Apply button is found, the general ones in the footer are not', async () => {
+  const r = await readForm(`${base}/mail`); assert.equal(r.fields, null); assert.deepEqual(r.emails, { 'work@tiny.example': 'Apply now Work here', 'dana@tiny.example': 'Questions? Write to dana@tiny.example' });
+});
+test('a site that refuses the window sends you to your own browser', async () => {
+  const states = [], n = received.length, r = await apply({ url: `${base}/refuses`, answers, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push([s, m]) });
+  assert.notEqual(r.status, 'submitted'); assert.equal(received.length, n); assert.match(states.find(([s]) => s === 'your_turn')[1], /refused this window/);
+});
 test('a City box never gets the country', async () => {
   const states = [], n = received.length;
   const r = await apply({ url: `${base}/city-country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 1500, onState: (s, m) => states.push(m) });
@@ -380,6 +407,13 @@ test('a City box never gets the country', async () => {
 test('a Location box that lists countries gets the country', async () => {
   const n = received.length, r = await apply({ url: `${base}/country`, answers: { ...answers, 'combobox:loc': 'Montréal, QC, Canada' }, files: { resume }, submit: true, waitForPerson: 2000 });
   assert.equal(r.status, 'submitted', r.message); assert.equal(received.length, n + 1); assert.match(received.at(-1), /name="loc"\r\n\r\nCanada/);
+});
+test('every source gets a turn at scoring, also for jobs without a date', async () => {
+  const { fairShare } = await import('./rank.mjs'), job = (source, id, more) => ({ id, source, title: 'Dev', posted: '', found_at: '2026-12-30 10:00:00', scored_at: null, ...more });
+  const jobs = [...Array.from({ length: 9 }, (_, i) => job('linkedin', `l${i}`, { posted: '2026-12-31' })), job('career-ops', 'old', { posted: '2026-12-01' }), job('career-ops', 'undated'), job('career-ops', 'looked', { scored_at: 'x', posted: '2026-12-31' }),
+    ...[1, 2, 3].map(i => job('google', `g${i}`, { title: '' })), job('inbox', 'mine', { title: '' })];
+  assert.deepEqual(fairShare(jobs, 6, 1).map(j => j.id), ['mine', 'l0', 'undated', 'g1', 'l1', 'old']);
+  assert.equal(fairShare(jobs, 99, 1).at(-1).id, 'looked', 'only after all that never had a look');
 });
 test('a run scores only what its search found, the best get the full read, and writing only scores nothing', async () => {
   const { rank } = await import('./rank.mjs'), { collect, recent, searched } = await import('./collect.mjs'), real = { ...engines }, was = { ...config }, asked = [];
@@ -396,6 +430,34 @@ test('a run scores only what its search found, the best get the full read, and w
   config.run = 'older'; await rank(); assert.deepEqual(asked.at(-1)[1].sort(), ['Dev 71', 'Dev 99']);
   const { waiting } = await import('./prepare.mjs'), ok = () => waiting().map(j => j.score).filter(x => [71, 83, 95, 99].includes(x));
   assert.deepEqual(ok(), [99, 95, 83, 71]); config.minScore = 90; assert.deepEqual(ok(), [99, 95], 'your lowest score decides what is written');
+  // Only my links: no search, no other waiting jobs, no alert emails, and a low score is reported.
+  config.minScore = 70; asked.length = 0; const { INBOX, isMyLink, notices } = await import('./lib.mjs'), before = searched().run;
+  mkdirSync(INBOX, { recursive: true }); writeFileSync(join(INBOX, 'links.txt'), 'https://rank.test/mine\n'); writeFileSync(join(INBOX, 'alert.txt'), 'an alert email');
+  add(88, '2099-01-01 00:00:00'); Object.assign(config, { run: 'links', sources: ['nope'] }); await collect();
+  assert.equal(searched().run, before); assert.ok(existsSync(join(INBOX, 'alert.txt')), 'emails wait for a full run'); rmSync(join(INBOX, 'alert.txt'));
+  const own = db.prepare("SELECT * FROM jobs WHERE url='https://rank.test/mine'").get(); assert.ok(isMyLink(own));
+  update(own.id, { title: 'Dev 40', description: 'x'.repeat(900) }); await rank();
+  assert.deepEqual(asked.flatMap(a => a[1]).filter(t => t !== 'Dev 40'), [], 'nothing else is scored'); assert.match(notices()[0].text, /scored 40, below.*Dev 40/);
+  // Writing: only my link is tried (the fake AI fails it), other jobs above the lowest score stay waiting.
+  update(own.id, { score: 90, form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [] }), prep: JSON.stringify({ note: 'n' }) }); await prepareAll();
+  assert.equal(getJob(own.id).status, 'failed'); assert.deepEqual(ok(), [99, 95, 83, 71]);
+  // Scored jobs: one with a low score can still be written, and one that only had the quick look keeps its mark.
+  const { scoredJobs, writeChosen } = await import('./server.mjs'); config.maxFullScore = 1; config.run = 'older'; db.exec("DELETE FROM jobs WHERE title='Dev 88'"); add(30, '2099-01-01 00:00:00'); add(31, '2099-01-01 00:00:00'); await rank();
+  const of = t => db.prepare('SELECT * FROM jobs WHERE title=?').get(`Dev ${t}`), statuses = [31, 30].map(t => of(t).status); assert.equal(of(30).score, 30); assert.deepEqual(statuses, ['ranked', 'new']); assert.ok(of(30).scored_at);
+  // Applied in the last week: another job at that company, the same job from another site, or longer ago.
+  const sent = (title, company, days) => { const url = `https://sent.test/${title}/${days}`; addJob({ url, source: 'inbox', description: 'x' }); update(db.prepare('SELECT id FROM jobs WHERE url=?').get(canonicalUrl(url)).id, { title, company, status: 'submitted', applied_at: new Date(Date.now() - days * 864e5).toISOString() }); };
+  const tag = t => scoredJobs().find(j => j.title === `Dev ${t}`).applied;
+  assert.equal(tag(31), null); sent('Other', 'Rank 31', 8); assert.equal(tag(31), null, 'over a week ago'); sent('Another', 'rank-31', 2); assert.equal(tag(31).same, false); sent('Dev', 'Rank 31', 1); assert.equal(tag(31).same, false, 'a shorter title is another job'); sent('Dev 31', 'Rank 31', 3); assert.equal(tag(31).same, true); assert.equal(tag(30), null);
+  sent('Dev 30', 'Pasted Co', 1); update(of(30).id, { company: '', description: 'Dev 30 at Pasted Co. Remote.' }); assert.equal(tag(30).same, true, 'a pasted link has no company yet'); const pasted = of(30).id; update(pasted, { title: 'Dev 30 - Pasted Co' }); assert.equal(tag('30 - Pasted Co').same, true); update(pasted, { title: 'Dev 30', company: 'Rank 30' });
+  db.exec("DELETE FROM jobs WHERE url LIKE 'https://sent.test/%'");
+  const low = of(31); update(low.id, { form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [] }), prep: JSON.stringify({ note: 'n' }) });
+  assert.equal(writeChosen([low.id, low.id, 'x', own.id]).writing, 1); assert.equal(of(31).status, 'preparing');
+  for (let i = 0; i < 100 && of(31).status === 'preparing'; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(of(31).status, 'failed', 'it was really tried'); assert.equal(of(30).status, 'new', 'the others are left alone');
+  engines.claude = engines.codex = async () => { throw new LimitError('used up'); };
+  update(low.id, { status: 'ranked' }); writeChosen([low.id]);
+  for (let i = 0; i < 100 && of(31).status === 'preparing'; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(of(31).status, 'ranked', 'back in the list at a usage limit'); useChoices({}); // forgets the used-up AI
   // A source searched a moment ago is skipped, after six hours it is not.
   config.sources = ['linkedin', 'inbox']; const key = `linkedin ${config.profiles.join('+')}`, now = Date.now();
   writeFileSync(join(process.env.AUTOPILOT_DATA, 'searched.json'), JSON.stringify({ [key]: now - 36e5 }));
@@ -421,6 +483,14 @@ test('a question whose id changed is matched by its exact text', async () => {
   assert.equal(matchAnswers([f('new', 'Visa now?')], [f('old', 'Visa?')], { old: 'Yes' }).new, undefined);
   assert.equal(matchAnswers([f('a', 'Dates')], [f('b', 'Dates'), f('c', 'Dates')], { b: '1', c: '2' }).a, undefined, 'one more or less than before, so ask');
   assert.deepEqual(matchAnswers([f('combobox:rc_select_4', 'Code'), f('combobox:rc_select_5', 'Code')], [f('combobox:rc_select_3', 'Code'), f('combobox:rc_select_4', 'Code')], { 'combobox:rc_select_4': '+1' }), { 'combobox:rc_select_4': '', 'combobox:rc_select_5': '+1' }, 'the second stays the second');
+});
+test('a resume box hidden behind a link is shown, so you see the file', async () => {
+  const { fillForm } = await import('./form.mjs'), { chromium } = await import('playwright'), b = await chromium.launch({ headless: true });
+  try {
+    const p = await b.newPage(); await p.setContent(`<div><a href="#" onclick="box.hidden = false; return false">Attach resume</a> <a href="#" onclick="document.title = 'paste'">Paste resume</a><div id="box" hidden><input type="file" data-ap="1"></div></div>`);
+    assert.deepEqual(await fillForm(p, { frame: p.mainFrame(), fields: [{ n: 1, type: 'file', key: 'file:r', label: 'Resume*', required: true, named: true }] }, {}, { resume }), []);
+    assert.ok(await p.locator('[data-ap="1"]').isVisible()); assert.equal(await p.locator('[data-ap="1"]').evaluate(e => e.files.length), 1); assert.equal(await p.title(), '');
+  } finally { await b.close(); }
 });
 test('no phone number means no dialling country either', async () => {
   const { fillForm } = await import('./form.mjs'), { chromium } = await import('playwright'), b = await chromium.launch({ headless: true });
@@ -463,6 +533,55 @@ test('a window waiting for you lets the next one open beside it', async () => {
   queue(-3, async () => { steps.push('C fills'); finish(); });
   await you; await new Promise(r => setTimeout(r, 20));
   assert.deepEqual(steps, ['A fills', 'B fills', 'B done', 'C fills', 'A done']);
+});
+test('the browser extension fills the open form for the right job, and never sends it', async () => {
+  const { serve } = await import('./server.mjs'), { chromium } = await import('playwright'), { mkdtempSync: temp, cpSync } = await import('node:fs'), asked = [], real = { ...engines }, sent = received.length;
+  engines.claude = engines.codex = async ({ prompt }) => { const q = JSON.parse(/<form_questions>\n(.*)\n<\/form_questions>/s.exec(prompt)[1]); asked.push(q.map(f => f.label)); return { answers: q.map(f => ({ key: f.key, value: f.options?.at(-1) ?? 'From the AI', why_blank: null })) }; };
+  const own = '/own', form = FORM('<label for="pw">Password</label><input id="pw" type="password" name="pw"><label for="new">New question *</label><input id="new" name="new" required><label for="k">Kept *</label><input id="k" name="kept" value="typed by me"><label for="how">How did you hear about us? *</label><select id="how" name="how" required><option value="none">Please Select</option><option value="li">LinkedIn</option></select><label for="slow">Lives in <span style="display:none">No location found</span><b>*</b></label><select id="slow" name="slow" required><option value="">Please Select</option><option value="qc">Quebec</option></select><label for="ok">I agree to the terms *</label><input id="ok" type="checkbox" name="ok" required>').replace('</form>', `</form><button type="button" id="next">Next</button><script>
+    slow.onchange = () => { const v = slow.value; slow.value = ''; setTimeout(() => { slow.value = v; }, 30); };
+    next.onclick = () => { document.querySelector('form').innerHTML = '<label for="p2">Page two question *</label><input id="p2" name="p2" required>'; };</script>`);
+  const mine = createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(q.url.startsWith(own) ? form : page(`<a href="${own}?from=apply" target="_blank" rel="noreferrer">Apply</a>`)); }).listen(0, '127.0.0.1');
+  await new Promise(r => mine.once('listening', r));
+  const there = `http://127.0.0.1:${mine.address().port}`;
+  addJob({ url: `${there}/posting`, title: 'Extension job', company: 'Ext Co', source: 'test', description: 'd', verdict: 'Apply', score: 80 });
+  const { id } = db.prepare("SELECT id FROM jobs WHERE company='Ext Co'").get(), files = jobFiles(getJob(id));
+  mkdirSync(files.dir, { recursive: true }); writeFileSync(files['resume.pdf'], '%PDF-1.4 mine');
+  update(id, { status: 'ready', form: JSON.stringify({ url: `${there}/posting`, fields: null, refused: true }), prep: JSON.stringify({ answers: {} }) });
+  const server = await serve(() => {});
+  const at = `http://localhost:${PORT}`, html = await (await fetch(at)).text(), token = /TOKEN = '(\w+)'/.exec(html)[1];
+  assert.equal((await fetch(`${at}/api/extension/look`, { method: 'POST', headers: { 'x-extension': 'wrong' }, body: '{}' })).status, 403);
+  assert.equal((await fetch(`${at}/api/extension/look`, { method: 'POST', headers: { 'x-token': token }, body: '{}' })).status, 403, 'and the page code does not open it either');
+  const key = (await (await fetch(`${at}/api/extension`, { headers: { 'x-token': token } })).json()).code; assert.ok(key.length > 40);
+  // Only for this test: a click on the toolbar cannot be made here, so this copy may read the test site without one.
+  const copy = temp(join(tmpdir(), 'ext-')), manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8')); cpSync('extension', copy, { recursive: true });
+  writeFileSync(join(copy, 'manifest.json'), JSON.stringify({ ...manifest, host_permissions: [...manifest.host_permissions, 'http://127.0.0.1/*'] }));
+  const browser = await chromium.launchPersistentContext(temp(join(tmpdir(), 'prof-')), { channel: 'chromium', headless: true, args: [`--disable-extensions-except=${copy}`, `--load-extension=${copy}`] });
+  try {
+    const worker = browser.serviceWorkers()[0] || await browser.waitForEvent('serviceworker');
+    await worker.evaluate(port => chrome.storage.local.set({ port }), PORT);
+    // From the job's page in the app to the posting, and from there to the form: both tabs belong to the job.
+    const app = await browser.newPage(); await app.goto(`${at}/#/${id}`);
+    const next = async (p, act) => { const w = browser.waitForEvent('page'); await act(p); const n = await w; await n.waitForLoadState(); return n; };
+    const posting = await next(app, p => p.evaluate(u => { const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noreferrer', textContent: 'x' }); document.body.append(a); a.click(); }, `${there}/posting`));
+    const open = await next(posting, p => p.click('a')); await open.waitForTimeout(500);
+    const tab = await worker.evaluate(async u => (await chrome.tabs.query({})).find(t => t.url?.startsWith(u)), there + own); assert.ok(tab);
+    assert.equal(await worker.evaluate(tabId => chrome.action.getBadgeText({ tabId }), tab.id), '●', 'the icon says there is something to do here');
+    const popup = await browser.newPage(); popup.on('pageerror', e => assert.fail(e.message));
+    await popup.addInitScript(t => { chrome.tabs.query = async () => [t]; }, tab);
+    await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
+    await popup.fill('#code', key); await popup.click('#connect button');
+    await popup.locator('#title', { hasText: 'Extension job at Ext Co' }).waitFor({ timeout: 5000 });
+    await popup.click('#fill'); await popup.locator('#text', { hasText: 'Filled in' }).waitFor({ timeout: 40_000 });
+    const got = await open.evaluate(() => { const f = new FormData(document.querySelector('form')); return { ...Object.fromEntries([...f].filter(([, v]) => typeof v === 'string')), file: f.get('resume')?.name }; });
+    assert.deepEqual([got.kept, got.new, got.pw, got.ok, got.file, got.how, got.slow], ['typed by me', 'From the AI', '', undefined, files['resume.pdf'].split('/').at(-1), 'li', 'qc']);
+    assert.match(await popup.locator('#list').innerText(), /^I agree[^\n]*$/, 'only the agreement is left to you, also when a list is slow to show its choice');
+    assert.ok(asked.flat().includes('Lives in *'), 'without the hidden message');
+    await open.click('#next'); await open.waitForFunction(() => document.getElementById('p2').value === 'From the AI', null, { timeout: 30_000 }); // page 2 by itself
+    assert.ok(!asked.flat().some(l => /Password/.test(l))); assert.equal(received.length, sent, 'nothing is sent');
+    // A second click asks the AI nothing it answered before.
+    const before = asked.length; await open.reload(); await popup.click('#fill'); await popup.locator('#text', { hasText: /Finding|Reading|Starting|Filling/ }).waitFor(); await popup.locator('#text', { hasText: 'Filled in' }).waitFor({ timeout: 40_000 });
+    assert.equal(asked.length, before); assert.equal(await open.inputValue('#new'), 'From the AI');
+  } finally { await browser.close(); mine.close(); server.close?.(); Object.assign(engines, real); db.prepare('DELETE FROM jobs WHERE id=?').run(id); }
 });
 test('a form with several pages is filled page by page, and Submit stays yours', async () => {
   const says = [], asked = [], n = received.length;
@@ -552,6 +671,30 @@ test('Google results keep single postings only', async () => {
   const { clean } = await import('./sources/google.mjs'); assert.equal(clean('https://x.wd3.myworkdayjobs.com/en-CA/C/job/Dev_R1/apply/useMyLastApplication'), 'https://x.wd3.myworkdayjobs.com/en-CA/C/job/Dev_R1');
   assert.ok(!isPosting('https://job-boards.greenhouse.io/gitlab') && !isPosting('https://ca.indeed.com/q-react-jobs.html'));
 });
+test('the text under a question is read with it, and only its own', async () => {
+  const { fields } = await readForm(`${base}/story`), of = key => fields.find(f => f.key === key);
+  assert.equal(of('textarea:story').label, 'Choose one to share with us (150 words max)');
+  assert.equal(of('textarea:story').help, 'Something you built\nSurprise us.');
+  assert.equal(of('textarea:why').help, 'Two sentences at most'); assert.equal(of('text:name').help, '');
+});
+test('cancelling a run closes its programs and puts half-written jobs back', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cancel-')), bin = join(dir, 'bin'); mkdirSync(bin);
+  // Stands in for the AI: says its number and then never answers.
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho $$ >> "${dir}/pids"\nexec sleep 60\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, AUTOPILOT_DATA: dir, AUTOPILOT_ENGINE: '', AUTOPILOT_STEP: '1' };
+  const lib = join(import.meta.dirname, 'lib.mjs'), sql = code => execFileSync(process.execPath, ['--input-type=module', '-e', `const l = await import(process.argv[1]); ${code}`, lib], { env }).toString().trim();
+  writeFileSync(join(dir, 'choices.json'), JSON.stringify({ simple: { engine: 'claude', model: '', effort: '' }, advanced: false, run: 'links' }));
+  sql(`l.addJob({ url: 'http://127.0.0.1:1/x', title: 'Dev', company: 'Cancel Co', source: 'inbox', sourceId: 'link', score: 95, verdict: 'Apply', description: 'x'.repeat(900) }); l.update(1, { form: JSON.stringify({ url: 'http://127.0.0.1:1/', fields: [{ key: 'a', label: 'A', type: 'text', options: [], help: '' }] }), prep: JSON.stringify({ note: 'n' }) })`);
+  writeFileSync(join(dir, 'running'), '');
+  const step = () => { const p = spawn(process.execPath, [join(import.meta.dirname, 'autopilot.mjs'), 'prepare'], { env, stdio: 'ignore' }); return new Promise(r => p.on('exit', r)); };
+  const over = step(), alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 100 && !existsSync(join(dir, 'pids')); i++) await new Promise(r => setTimeout(r, 100));
+  const pid = Number(readFileSync(join(dir, 'pids'), 'utf8')); assert.ok(alive(pid)); assert.equal(sql('console.log(l.getJob(1).status)'), 'preparing');
+  writeFileSync(join(dir, 'cancel'), ''); assert.equal(await over, 0);
+  assert.equal(sql('console.log(l.getJob(1).status)'), 'ranked'); await new Promise(r => setTimeout(r, 300)); assert.ok(!alive(pid), 'the AI was closed');
+  await step(); assert.equal(readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').length, 1, 'the next step does nothing');
+  await new Promise(r => setTimeout(r, 20)); writeFileSync(join(dir, 'running'), ''); assert.equal(sql('console.log(l.runCancelled())'), 'false', 'a new run is not cancelled');
+});
 test('LaTeX cannot read other files', async () => {
   await assert.rejects(pdf('\\documentclass{article}\\begin{document}\\input{/etc/passwd}\\end{document}', process.env.AUTOPILOT_DATA, 'x', ''), /tried to use/);
 });
@@ -572,13 +715,39 @@ test('whole path: gap question, documents, review page, approve', async () => {
   const at = `http://127.0.0.1:${PORT}`, html = await (await fetch(at)).text(), token = /TOKEN = '(\w+)'/.exec(html)[1];
   const post = (p, b, h = { 'x-token': token }) => fetch(at + p, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) });
   const until = async s => { for (let i = 0; i < 120 && getJob(id).status !== s; i++) await new Promise(r => setTimeout(r, 500)); assert.equal(getJob(id).status, s, getJob(id).message); };
+  const askAs = host => new Promise((ok, fail) => get(at, { headers: { host } }, r => { r.resume(); ok(r.statusCode); }).on('error', fail)); // fetch does not let you set the host
+  assert.deepEqual([await askAs(NAME), await askAs('evil.example')], [200, 403], 'only its own names');
   assert.match(await (await fetch(`${at}/old`)).text(), new RegExp(`TOKEN = '${token}'`), 'the page from before still works');
   for (const p of ['/assets/..%2f..%2f..%2f.env', '/assets/../../config.json', '/assets/nope.js']) assert.equal((await fetch(at + p)).status, 403, p);
   assert.equal((await post(`/api/jobs/${id}/approve`, {}, {})).status, 403, 'other pages cannot approve');
   assert.equal((await post(`/api/jobs/${id}/approve`, { answers })).status, 400, 'not ready yet');
   update(id, { status: 'needs_you' }); // the page sends old skill questions back to be written; here we answer one instead
   await post(`/api/jobs/${id}/answer`, { text: 'Two years at Acme' }); await until('ready');
-  assert.ok(prompts[1].includes('Two years at Acme'));
+  // Cancelling while it is written again: back to ready, with everything it had.
+  const had = getJob(id), answering = engines.claude; let asked = 0; engines.codex = engines.claude = () => { asked++; return new Promise(() => {}); };
+  await post(`/api/jobs/${id}/retry`, {}); assert.equal(getJob(id).status, 'preparing');
+  for (let i = 0; i < 200 && !asked; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal((await post('/api/cancel', {})).status, 200); await until('ready'); assert.equal(getJob(id).form, had.form); assert.equal(getJob(id).prep, had.prep);
+  assert.equal(asked, 1, 'no backup is asked'); assert.equal((await post('/api/cancel', {})).status, 400, 'nothing left to cancel'); engines.codex = engines.claude = answering;
+  assert.equal((await post(`/api/jobs/${id}/later`, {})).status, 200); assert.equal((await (await fetch(`${at}/api/jobs`, { headers: { 'x-token': token } })).json()).jobs.find(j => j.id === id).status, 'dismissed', 'the page still shows a job saved for later'); assert.equal((await post(`/api/jobs/${id}/later`, {})).status, 400, 'saving twice does not lose where it was');
+  assert.equal((await post(`/api/jobs/${id}/skip`, {})).status, 200); assert.equal(getJob(id).status, 'skipped', 'a saved job can still be skipped, and goes back to where it first was');
+  assert.equal((await post(`/api/jobs/${id}/restore`, {})).status, 200); assert.deepEqual([getJob(id).status, getJob(id).message], ['ready', had.message]); assert.equal((await post(`/api/jobs/${id}/restore`, {})).status, 400);
+  // Deleting takes everything, but not while something uses the job. A link that is another job's says which one.
+  const add = (name, status) => { addJob({ url: `https://gone.test/${name}`, title: name, company: 'Gone Co', source: 'inbox', description: 'x' }); const j = db.prepare('SELECT * FROM jobs WHERE title=?').get(name); update(j.id, { status }); return j; };
+  const gone = add('gone', 'skipped'), kept = add('kept', 'ready'), { dir } = jobFiles(gone), bin = mkdtempSync(join(tmpdir(), 'trash-')), PATH = process.env.PATH;
+  writeFileSync(join(bin, 'trash'), '#!/bin/sh\nrm -r "$1"\n', { mode: 0o755 }); mkdirSync(dir, { recursive: true });
+  const clash = await post(`/api/jobs/${kept.id}/link`, { url: `${gone.url}?utm_source=x` }), said = await clash.json();
+  assert.deepEqual([clash.status, said.jobId], [400, gone.id]); assert.match(said.error, /gone at Gone Co \(skipped by you\)/);
+  update(gone.id, { status: 'submitting' }); assert.equal((await post(`/api/jobs/${gone.id}/delete`, {})).status, 400, 'being sent'); update(gone.id, { status: 'skipped' });
+  writeFileSync(join(process.env.AUTOPILOT_DATA, 'running'), ''); assert.equal((await post(`/api/jobs/${gone.id}/delete`, {})).status, 400, 'a run may use it'); rmSync(join(process.env.AUTOPILOT_DATA, 'running'));
+  try { process.env.PATH = `${bin}:${PATH}`; assert.equal((await post(`/api/jobs/${gone.id}/delete`, {})).status, 200); } finally { process.env.PATH = PATH; }
+  assert.equal(getJob(gone.id), undefined); assert.equal(existsSync(dir), false); assert.ok(getJob(kept.id), 'only that one'); db.prepare('DELETE FROM jobs WHERE id=?').run(kept.id);
+  // Straight from Scored jobs: skipped, moved back, and applied somewhere else such as LinkedIn.
+  addJob({ url: 'https://easy.test/1', title: 'Easy', company: 'Easy Apply Co', source: 'inbox', description: 'x' }); const easy = db.prepare("SELECT id FROM jobs WHERE company='Easy Apply Co'").get().id; update(easy, { score: 40, found_at: '2020-01-01 00:00:00' });
+  writeFileSync(join(process.env.AUTOPILOT_DATA, 'running'), ''); assert.equal((await post(`/api/jobs/${easy}/applied`, {})).status, 400, 'a run may still score it'); rmSync(join(process.env.AUTOPILOT_DATA, 'running'));
+  await post(`/api/jobs/${easy}/skip`, {}); assert.equal(getJob(easy).status, 'skipped'); await post(`/api/jobs/${easy}/restore`, {}); assert.equal(getJob(easy).status, 'new');
+  assert.equal((await post(`/api/jobs/${easy}/applied`, {})).status, 200); assert.equal(getJob(easy).status, 'submitted'); assert.ok(!getJob(easy).listed_at.startsWith('2020')); assert.equal((await post(`/api/jobs/${easy}/applied`, {})).status, 400, 'the date it was sent is kept'); db.prepare('DELETE FROM jobs WHERE id=?').run(easy);
+  assert.ok(prompts[1].includes('Two years at Acme')); assert.ok(prompts[1].includes('Two sentences at most'), 'the AI sees the text under a question');
   assert.ok(existsSync(join(process.env.AUTOPILOT_DATA, 'applications', `Fake_Co_${id}`, 'Zeeshan_Resume_Fake_Co.pdf')));
   assert.equal(JSON.parse(getJob(id).prep).email_to, null, 'an address that is not in the posting is dropped');
   assert.equal((await post(`/api/jobs/${id}/approve`, { answers: {} })).status, 400, 'blank required answers');

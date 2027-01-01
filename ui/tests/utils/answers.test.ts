@@ -62,9 +62,9 @@ describe('the signs of a question', () => {
     expect(getHint(makeQuestion({ type: 'checkbox' }))).toBe('Required: only you can tick this')
   })
 
-  it('adds the star only when the form has none', () => {
-    expect(getLabel(makeQuestion({ label: 'Email' }))).toBe('Email *')
-    expect(getLabel(makeQuestion({ label: 'Email *' }))).toBe('Email *')
+  it('leaves out the star of the form, because the page draws its own', () => {
+    expect(getLabel(makeQuestion({ label: 'Email' }))).toBe('Email')
+    expect(getLabel(makeQuestion({ label: 'Email✱' }))).toBe('Email')
   })
 })
 

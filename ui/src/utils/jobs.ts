@@ -12,11 +12,13 @@ export const GROUPS: { title: string; places: JobStatus[] }[] = [
   { title: 'Check if it went through', places: ['unconfirmed'] },
   { title: 'Problems', places: ['failed'] },
   { title: 'Applied', places: ['submitted'] },
+  { title: 'Saved for later', places: ['dismissed'] },
+  { title: 'Skipped', places: ['skipped'] },
 ]
 const OTHER = 'Other'
 
-/** The four columns of the board. A status this page does not know yet is for you to look at. */
-export const STAGES = [
+/** The columns of the board, also there when empty so you can drop a job on them. A status this page does not know yet is for you to look at. */
+export const STAGES: { title: string; empty: string; groups: string[] }[] = [
   {
     title: 'Needs you',
     empty: 'Nothing is waiting for you.',
@@ -40,6 +42,12 @@ export const STAGES = [
     groups: ['Sending', 'Being written'],
   },
   { title: 'Applied', empty: 'Nothing sent on this day yet.', groups: ['Applied'] },
+  {
+    title: 'Saved for later',
+    empty: 'Nothing saved from this day.',
+    groups: ['Saved for later'],
+  },
+  { title: 'Skipped', empty: 'Nothing skipped on this day.', groups: ['Skipped'] },
 ]
 
 /** A written job without a form the program can fill is yours to send. */
@@ -88,7 +96,11 @@ export const getOpenDays = (jobs: Job[], day: Day, today: string) => {
   const counts = new Map<string, number>()
 
   for (const job of jobs) {
-    if (job.day && !isOnDay(job, day, today) && job.status !== 'submitted') {
+    if (
+      job.day &&
+      !isOnDay(job, day, today) &&
+      !['submitted', 'dismissed', 'skipped'].includes(job.status)
+    ) {
       counts.set(job.day, (counts.get(job.day) ?? 0) + 1)
     }
   }
@@ -111,6 +123,9 @@ export const countNeedsYou = (jobs: Job[], day: Day, today: string) =>
   jobs.filter((job) => isOnDay(job, day, today) && STAGES[0].groups.includes(getGroupTitle(job)))
     .length
 
+/** The employer takes applications by email, and the email is written. A found recruiter is not that. */
+export const isByEmail = (job: Job) => isByHand(job) && Boolean(job.email_to) && !job.contact
+
 /** What a job offers in its state. */
 export const getJobActions = (job: Job) => {
   const { status, canSubmit, emailStatus } = job
@@ -126,7 +141,9 @@ export const getJobActions = (job: Job) => {
     approve: is('ready') && canSubmit,
     reopen: is('unconfirmed') && canSubmit,
     openForm: is('unconfirmed'),
-    ownBrowser: Boolean(job.youSubmit) && is('ready', 'your_turn', 'unconfirmed'),
+    ownBrowser:
+      (Boolean(job.youSubmit) && is('ready', 'your_turn', 'unconfirmed')) ||
+      Boolean(job.message?.startsWith('The site refused this window')),
     questions: job.questions.length > 0 && is('ready', 'manual', 'your_turn', 'unconfirmed'),
     description: is('needs_jd'),
     skillQuestions: is('needs_you') && hasSkillQuestions,
@@ -135,12 +152,33 @@ export const getJobActions = (job: Job) => {
     outcome: is('submitted'),
     documents: hasResume,
     recruiter:
-      hasResume && !isMoving && !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
+      hasResume &&
+      !isMoving &&
+      !is('dismissed', 'skipped') &&
+      !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
     sendEmail: !['sent', 'sending', 'unknown'].includes(emailStatus ?? ''),
-    applied: !isByHand(job) && !isMoving && !is('submitted'),
-    skip: !isMoving && !is('submitted'),
-    retry: is('failed', 'ready'),
+    applied: !isMoving && !is('submitted'),
+    later: !isMoving && !is('submitted', 'dismissed'),
+    skip: !isMoving && !is('submitted', 'skipped'),
+    delete: !isMoving && !is('your_turn') && emailStatus !== 'sending',
+    restore: is('dismissed', 'skipped') && Boolean(job.canRestore),
+    retry: is('failed', 'ready', 'dismissed', 'skipped'),
   }
+}
+
+/** What letting go of a job over a column does. Without one the job has a step of its own to finish first. */
+export const getDropAction = (job: Job, stage: string) => {
+  const can = getJobActions(job)
+
+  if (stage === 'Skipped') {
+    return can.skip ? 'skip' : null
+  }
+
+  if (stage === 'Saved for later') {
+    return can.later ? 'later' : null
+  }
+
+  return can.restore && ['Needs you', 'Ready'].includes(stage) ? 'restore' : null
 }
 
 /** For a job you send yourself the page has its own steps, so the program's opening line goes. */
@@ -152,11 +190,34 @@ export const getMessage = (job: Job) =>
       )
     : (job.message ?? '')
 
+/** A column that was added after you moved them comes last. */
+export const sortStages = (columns: string[]) => {
+  const getIndex = ({ title }: { title: string }) =>
+    columns.includes(title) ? columns.indexOf(title) : columns.length
+
+  return STAGES.toSorted((a, b) => getIndex(a) - getIndex(b))
+}
+
+/** The next job you can do something for. After the last one it starts again at the first. */
+export const getNextJob = (order: Job[], jobId: number) => {
+  const index = order.findIndex(({ id }) => id === jobId)
+  const isYours = (job: Job) =>
+    STAGES.slice(0, 2).some(({ groups }) => groups.includes(getGroupTitle(job)))
+
+  return [...order.slice(index + 1), ...order.slice(0, Math.max(index, 0))].find(isYours)
+}
+
 /** The jobs in the order of the board, to go from one to the next. */
-export const getBoardOrder = (jobs: Job[], words: string[], day: Day, today: string) => {
+export const getBoardOrder = (
+  jobs: Job[],
+  words: string[],
+  day: Day,
+  today: string,
+  stages = STAGES,
+) => {
   const groups = groupJobs(jobs, words, day, today)
 
-  return STAGES.flatMap((stage) =>
+  return stages.flatMap((stage) =>
     stage.groups.flatMap((title) => groups.find((group) => group.title === title)?.jobs ?? []),
   )
 }

@@ -17,13 +17,14 @@ process.env.AUTOPILOT_HEADLESS = '1'
 delete process.env.AUTOPILOT_PRACTICE
 
 mkdirSync(join(data, 'bin'))
-for (const name of ['open', 'pbcopy']) {
+for (const name of ['open', 'pbcopy', 'trash']) {
   writeFileSync(join(data, 'bin', name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n`)
   chmodSync(join(data, 'bin', name), 0o755)
 }
 process.env.PATH = `${join(data, 'bin')}:${process.env.PATH}`
 
-const { addJob, config, db, engines, getJob, notice, update } = await import('../../lib.mjs')
+const { addJob, config, db, engines, getJob, notice, runCancelled, update } =
+  await import('../../lib.mjs')
 const { chromium } = await import('playwright')
 const { jobFiles } = await import('../../prepare.mjs')
 const { serve } = await import('../../server.mjs')
@@ -174,6 +175,10 @@ const run = async () => {
   writeFileSync(running, '')
 
   for (let tick = 0; tick <= 30; tick++) {
+    if (runCancelled()) {
+      return rmSync(running)
+    }
+
     const step = Math.min(3, Math.floor(tick / 6))
     const done = step === 3 ? Math.floor((tick - 18) / 3) : 0
     const text = STEPS[step]
@@ -299,6 +304,8 @@ add(
 add('Software developer', 'Slate River', 73, 'unconfirmed', {
   message: 'I pressed submit, but saw no thank-you page. Check your email.',
 })
+add('Vue developer', 'Later Co', 71, 'dismissed', { message: 'You saved this one for later.' })
+add('Angular developer', 'Skipped Co', 70, 'skipped', { message: 'You skipped this one.' })
 add('Platform engineer', 'Ember Works', 72, 'failed', { message: 'The form did not load' })
 add(
   'Frontend engineer',

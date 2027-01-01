@@ -1,5 +1,6 @@
 import type { Question } from '@app-types/api'
 import { Button } from '@components/common/Button'
+import { Copyable } from '@components/common/Copyable'
 import * as styles from '@components/job/job.css'
 import { useDraft } from '@hooks/useDraft'
 import { check, field } from '@styles/layout.css'
@@ -17,35 +18,49 @@ import React, { useId } from 'react'
 interface AnswerFieldProps {
   jobId: number
   question: Question
+  // For a form you fill in yourself, in your own browser.
+  canCopy?: boolean
 }
 
-export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => {
+export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question, canCopy = false }) => {
   const id = useId()
   const hintId = useId()
+  const helpId = useId()
   const [saved, setValue] = useDraft(getAnswerDraft(jobId, question), question.value)
-  const { type, last } = question
+  const { type, last, help } = question
   const options = question.options ?? []
   const value = toFieldValue(question, saved)
   const state = getFieldState(question, value)
-  const label = getLabel(question)
+  const label = (
+    <>
+      {getLabel(question)}
+      {question.required ? <span className={styles.star}> *</span> : null}
+    </>
+  )
   const suggestion = toSuggestion(question)
   const hint = (
     <span id={hintId} className={styles.hints[state]}>
       {getHint(question)}
     </span>
   )
+  // Where the page goes when it opens, see attention.ts.
+  const attention = { 'data-attention': state === 'required' || undefined }
   const props = {
     id,
     className: field,
     value,
     required: question.required,
-    'aria-describedby': state === 'answered' ? undefined : hintId,
+    'aria-describedby':
+      [help && helpId, state !== 'answered' && hintId].filter(Boolean).join(' ') || undefined,
     onChange: (event: { target: { value: string } }) => setValue(event.target.value),
   }
 
+  // A saved answer can be words, such as "Two weeks" for a date, so every other type is text.
+  const written = type === 'textarea' ? <textarea {...props} /> : <input {...props} type="text" />
+
   if (type === 'checkbox') {
     return (
-      <div className={styles.questions[state]}>
+      <div className={styles.questions[state]} {...attention}>
         <label className={check}>
           <input
             type="checkbox"
@@ -64,7 +79,7 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
     const picked = getPicked(options, value)
 
     return (
-      <fieldset className={styles.questions[state]}>
+      <fieldset className={styles.questions[state]} {...attention}>
         <legend>
           {label} {hint}
         </legend>
@@ -89,10 +104,15 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
   }
 
   return (
-    <div className={styles.questions[state]}>
+    <div className={styles.questions[state]} {...attention}>
       <label className={styles.label} htmlFor={id}>
         {label} {hint}
       </label>
+      {help ? (
+        <p id={helpId} className={styles.help}>
+          {help}
+        </p>
+      ) : null}
       {options.length > 0 ? (
         <select {...props}>
           <option value="">Choose...</option>
@@ -100,11 +120,12 @@ export const AnswerField: React.FC<AnswerFieldProps> = ({ jobId, question }) => 
             <option key={option}>{option}</option>
           ))}
         </select>
-      ) : type === 'textarea' ? (
-        <textarea {...props} />
+      ) : canCopy ? (
+        <Copyable text={value} name={question.label}>
+          {written}
+        </Copyable>
       ) : (
-        // A saved answer can be words, such as "Two weeks" for a date, so every other type is text.
-        <input {...props} type="text" />
+        written
       )}
       {/* Answers that can differ per job are only suggested. You decide. */}
       {last && !question.value ? (

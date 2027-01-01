@@ -13,9 +13,10 @@ interface SkillFieldProps {
   jobId: number
   question: string
   found: string | null | undefined
+  isWaiting: boolean
 }
 
-const SkillField: React.FC<SkillFieldProps> = ({ jobId, question, found }) => {
+const SkillField: React.FC<SkillFieldProps> = ({ jobId, question, found, isWaiting }) => {
   const id = useId()
   const [text, setText] = useDraft(getSkillDraft(jobId, question))
 
@@ -29,6 +30,7 @@ const SkillField: React.FC<SkillFieldProps> = ({ jobId, question, found }) => {
         id={id}
         className={field}
         rows={3}
+        data-attention={(isWaiting && !text.trim()) || undefined}
         placeholder="Where, how long and what you did. Leave empty to skip."
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -74,7 +76,13 @@ export const SkillQuestions: React.FC<{ job: Job; isOptional?: boolean }> = ({
         </p>
       ) : null}
       {questions.map((question, index) => (
-        <SkillField key={question} jobId={id} question={question} found={found?.[index]} />
+        <SkillField
+          key={question}
+          jobId={id}
+          question={question}
+          found={found?.[index]}
+          isWaiting={!isOptional}
+        />
       ))}
       <label className={check}>
         <input

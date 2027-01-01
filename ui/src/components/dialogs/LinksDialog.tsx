@@ -4,18 +4,19 @@ import { Modal } from '@components/common/Modal'
 import * as styles from '@components/dialogs/dialogs.css'
 import { useDraft } from '@hooks/useDraft'
 import { useRefresh } from '@hooks/useJobAction'
-import { api } from '@services/api'
+import { api, scoredQuery, settingsQuery } from '@services/api'
 import { closeModal } from '@stores/modalStore'
 import { showToast } from '@stores/toastStore'
 import { box, dim, field } from '@styles/layout.css'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { cx } from '@utils/cn'
 import { plural } from '@utils/text'
 import React from 'react'
 
 const describe = ({ added, known, bad }: LinkResult) =>
   [
-    (added > 0 || known.length === 0) && `${plural(added, 'link')} saved for the next run.`,
+    (added > 0 || known.length === 0) &&
+      `${plural(added, 'link')} saved. Press Run only my links on the home page, or wait for the next run.`,
     known.length === 1
       ? known[0].text
       : known.length > 1 &&
@@ -27,6 +28,7 @@ const describe = ({ added, known, bad }: LinkResult) =>
 
 const LinkForm: React.FC = () => {
   const refresh = useRefresh()
+  const queryClient = useQueryClient()
   const [urls, setUrls] = useDraft('links')
   const { mutate, isPending, data, error } = useMutation({
     mutationFn: api.addLinks,
@@ -36,10 +38,17 @@ const LinkForm: React.FC = () => {
       // With links left to correct, the window stays and says so itself.
       if (result.bad.length === 0) {
         closeModal()
-        showToast(describe(result), false)
+        showToast(
+          describe(result),
+          false,
+          result.known.length === 1 ? (result.known[0].id ?? undefined) : undefined,
+        )
       }
 
       void refresh()
+      // The home page counts the links on its button, and Scored jobs lists them.
+      void queryClient.invalidateQueries({ queryKey: settingsQuery.queryKey })
+      void queryClient.invalidateQueries({ queryKey: scoredQuery.queryKey })
     },
   })
   const problem = error?.message ?? (data && data.bad.length > 0 ? describe(data) : '')
@@ -55,8 +64,8 @@ const LinkForm: React.FC = () => {
   return (
     <form onSubmit={submit}>
       <p id="links-help">
-        Paste one link or many. Separate them with a comma, a space or a new line. They are looked
-        at in the next run.
+        Paste one link or many. Separate them with a comma, a space or a new line. Then press Run
+        only my links on the home page, or leave them for the next full run.
       </p>
       <textarea
         data-first

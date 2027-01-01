@@ -10,10 +10,13 @@ export type JobStatus =
   | 'unconfirmed'
   | 'failed'
   | 'submitted'
+  | 'dismissed'
+  | 'skipped'
 
 export interface Question {
   key: string
   label: string
+  help?: string
   type: string
   required: boolean
   options?: string[] | null
@@ -42,6 +45,8 @@ export interface Job {
   // Text the program may add a new value to. Such a job is shown, never hidden.
   status: JobStatus | (string & {})
   message?: string | null
+  // Saved for later, and it can go back to where it was.
+  canRestore?: boolean
   emailStatus?: string | null
   outcome?: string | null
   gap_block?: string | null
@@ -59,6 +64,8 @@ export interface Job {
   pages?: number | null
   looking?: boolean
   formUrl?: string | null
+  // The site blocks the program, so only you can open its form.
+  refused?: boolean
   canSubmit: boolean
   captcha?: boolean
   youSubmit?: boolean
@@ -90,12 +97,14 @@ export interface Overview {
   practice: boolean
   auto: boolean
   running: boolean
+  // You cancelled the run, and its last step is closing.
+  cancelling?: boolean
   progress?: Progress | null
   notices: Notice[]
   jobs: Job[]
 }
 
-export type Run = 'full' | 'write' | 'older'
+export type Run = 'full' | 'write' | 'older' | 'links'
 export type SendMode = 'ask' | 'auto' | 'practice'
 export type EngineName = 'claude' | 'codex' | 'gemini' | 'opencode'
 
@@ -123,6 +132,7 @@ export interface Settings {
   stepNames: Record<string, string>
   ownCutoffs?: Record<string, number> | null
   recent: number
+  links?: number
   last?: string
   waiting: Record<string, { fresh: number }>
   scored: { profile: string; score: number; own: number | null; us: boolean }[]
@@ -187,6 +197,35 @@ export interface LinkResult {
   bad: string[]
 }
 
+/** A job that got a score but was not written. */
+export interface ScoredJob {
+  id: number
+  day: string
+  url: string
+  title: string
+  company: string
+  location?: string | null
+  posted?: string | null
+  source?: string | null
+  score: number
+  tier?: string | null
+  reason?: string | null
+  // Only the first look, not the whole posting.
+  quick: boolean
+  lowest: number
+  // You pasted its link.
+  mine: boolean
+  // You applied at this company in the last 7 days, for this same job or another one.
+  applied?: { day: string; same: boolean } | null
+}
+
+/** A link you pasted that has no score yet. Its name is known once the page was read. */
+export interface WaitingLink {
+  url: string
+  title: string
+  company: string
+}
+
 export type JobAction =
   | 'approve'
   | 'reopen'
@@ -198,5 +237,8 @@ export type JobAction =
   | 'outcome'
   | 'show'
   | 'applied'
+  | 'later'
   | 'skip'
+  | 'restore'
+  | 'delete'
   | 'retry'

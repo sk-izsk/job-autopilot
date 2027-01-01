@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "portless job-autopilot vite",
+    "start": "portless dev.job-autopilot vite",
     "fake-server": "node scripts/fake-server.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint .",

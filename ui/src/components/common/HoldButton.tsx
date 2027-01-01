@@ -11,6 +11,9 @@ const SECOND_PRESS_TIME = 5000
 interface HoldButtonProps {
   tone?: keyof typeof tones
   disabled?: boolean
+  className?: string
+  // For a button that is only an icon.
+  label?: string
   onConfirm: () => unknown
   // Starts with "Hold to", so it says how it works.
   children: React.ReactNode
@@ -23,6 +26,8 @@ interface HoldButtonProps {
 export const HoldButton: React.FC<HoldButtonProps> = ({
   tone = 'plain',
   disabled,
+  className,
+  label,
   onConfirm,
   children,
 }) => {
@@ -67,7 +72,9 @@ export const HoldButton: React.FC<HoldButtonProps> = ({
   return (
     <button
       type="button"
-      className={cx(button, tones[tone], hold, holdTones[tone])}
+      className={cx(button, tones[tone], hold, holdTones[tone], className)}
+      aria-label={label}
+      title={label}
       disabled={disabled || isBusy}
       aria-busy={isBusy || undefined}
       data-holding={isHolding}

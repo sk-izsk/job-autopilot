@@ -1,6 +1,6 @@
 import type { Job } from '@app-types/api'
 import { Button } from '@components/common/Button'
-import { CopyButton } from '@components/common/CopyButton'
+import { Copyable } from '@components/common/Copyable'
 import { ExternalLink } from '@components/common/ExternalLink'
 import * as styles from '@components/job/job.css'
 import { useDraft } from '@hooks/useDraft'
@@ -42,13 +42,15 @@ const EmailForm: React.FC<{ job: Job }> = ({ job }) => {
           value={subject}
           onChange={(event) => setSubject(event.target.value)}
         />
-        <textarea
-          className={field}
-          rows={10}
-          aria-label="Message"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-        />
+        <Copyable text={body} name="message">
+          <textarea
+            className={field}
+            rows={10}
+            aria-label="Message"
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </Copyable>
       </div>
       <div className={row}>
         {getJobActions(job).sendEmail ? (
@@ -59,7 +61,6 @@ const EmailForm: React.FC<{ job: Job }> = ({ job }) => {
         ) : (
           <span role="status">{STATUS_TEXTS[emailStatus ?? '']}</span>
         )}
-        <CopyButton text={body} />
       </div>
     </section>
   )
@@ -70,6 +71,7 @@ export const RecruiterEmail: React.FC<{ job: Job }> = ({ job }) => {
 
   return (
     <>
+      {job.email_to ? <EmailForm job={job} /> : null}
       {getJobActions(job).recruiter ? (
         <section>
           <h3>Email a recruiter</h3>
@@ -89,7 +91,6 @@ export const RecruiterEmail: React.FC<{ job: Job }> = ({ job }) => {
           )}
         </section>
       ) : null}
-      {job.email_to ? <EmailForm job={job} /> : null}
     </>
   )
 }

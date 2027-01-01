@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -37,6 +38,9 @@ CREATE TABLE IF NOT EXISTS jobs(
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'outcome')) db.exec("ALTER TABLE jobs ADD COLUMN outcome TEXT DEFAULT ''");
 // The day a job entered your list, which can be later than the day a search found it.
 if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'listed_at')) db.exec('ALTER TABLE jobs ADD COLUMN listed_at TEXT');
+// The day it got its score. Empty for jobs scored before this was kept.
+if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'scored_at')) db.exec('ALTER TABLE jobs ADD COLUMN scored_at TEXT');
+if (!db.prepare('PRAGMA table_info(jobs)').all().some(c => c.name === 'saved_from')) db.exec('ALTER TABLE jobs ADD COLUMN saved_from TEXT');
 
 // Everything the page should tell you, kept until you clear it, and the links you pasted that led to a job under another address.
 db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT DEFAULT CURRENT_TIMESTAMP, text TEXT, job_id INTEGER, seen INTEGER DEFAULT 0);
@@ -56,19 +60,27 @@ export function usage(days = 1) {
     days: db.prepare(`SELECT date(at,'localtime') day, ${sums} FROM usage WHERE ${since} GROUP BY 1 ORDER BY 1 DESC`).all(`-${days} days`) };
 }
 
+// Which job it is, such as gh_jid, jobSeqNo or career_job_req_id. Everything else, such as utm_source, only says where you clicked.
+const JOB_ID = /^(id|jk|pid|poster)$|(^|_)jid$|(job|req|requisition|vacancy|posting|position|opening)[-_]?(id|no|nr|num|number|code|seq_?no)$/i;
+/** The address of a job without what tracks you, so it is fetched clean and the same job is found again. */
 export function canonicalUrl(raw) {
   const u = new URL(raw);
   if (!/^https?:$/.test(u.protocol)) throw new Error('not a web link');
-  // LinkedIn keeps the open job of a search in the address.
+  // A link copied out of LinkedIn or Google can go through a page of theirs first.
+  const behind = /(^|\.)linkedin\.com\/(safety\/go|redir\/redirect)|(^|\.)google\.[a-z.]+\/url$/.test((u.hostname + u.pathname).replace(/\/$/, '')) && (u.searchParams.get('url') || u.searchParams.get('q'));
+  if (behind && /^https?:/i.test(behind) && URL.canParse(behind)) return canonicalUrl(behind);
+  // LinkedIn and Indeed keep the open job of a search in the address.
   const open = /(^|\.)linkedin\.com$/.test(u.hostname) && /^\d+$/.exec(u.searchParams.get('currentJobId') || '')?.[0];
   if (open) return `https://www.linkedin.com/jobs/view/${open}`;
-  const keep = [...u.searchParams].filter(([k]) => /^(gh_jid|id|jobid|job_id|jid|jk|poster)$/i.test(k));
+  const seen = /(^|\.)indeed\.com$/.test(u.hostname) && /^\w+$/.exec(u.searchParams.get('vjk') || '')?.[0];
+  if (seen) return `${u.origin}/viewjob?jk=${seen}`;
+  const keep = [...u.searchParams].filter(([k]) => JOB_ID.test(k));
   u.search = new URLSearchParams(keep).toString();
-  u.hash = '';
+  if (!/^#!?\//.test(u.hash)) u.hash = ''; // on some sites the job itself comes after the #
   if (/lever\.co$|ashbyhq\.com$/.test(u.hostname)) u.pathname = u.pathname.replace(/\/(apply|application)\/?$/, '');
   return u.href.replace(/\/$/, '');
 }
-const norm = s => (s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
+export const norm = s => (s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
 
 // shortcut: same company + same title counts as one job, split by location if you ever need both openings
 export function addJob(j) {
@@ -103,10 +115,18 @@ export function profileOf(title = '') {
 }
 let support;
 
+// ---------- cancelling ----------
+/** Work started inside `cancellable.run(signal, ...)` ends when that signal does: its programs are closed and no AI is asked any more. */
+export const cancellable = new AsyncLocalStorage();
+export const isStopped = () => !!cancellable.getStore()?.aborted;
+export const CANCEL = join(DATA, 'cancel');
+/** You cancelled the run going on now. An older cancel does not count for a newer run. */
+export function runCancelled() { try { return statSync(CANCEL).mtimeMs >= statSync(join(DATA, 'running')).mtimeMs; } catch { return false; } }
+
 // ---------- running programs ----------
 export function run(cmd, args, { cwd = ROOT, input = '', env = {}, timeout = 600_000, okCodes = [0], giveUp } = {}) {
   return new Promise((ok, fail) => {
-    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, timeout, killSignal: giveUp ? 'SIGKILL' : 'SIGTERM' });
+    const p = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, timeout, signal: cancellable.getStore(), killSignal: giveUp ? 'SIGKILL' : 'SIGTERM' });
     let out = '', err = '';
     p.stdout.on('data', d => { out += d; if (giveUp?.test(out)) p.kill('SIGKILL'); });
     p.stderr.on('data', d => (err += d));
@@ -161,8 +181,10 @@ let steps = {};
 let simple = null, advanced = false;
 const easy = name => ({ engine: name, model: '', effort: '', ...config.ai[name]?.strong });
 const spent = new Map(), failed = new Map();
-/** full: search, score and write. write: only write the best waiting jobs. older: score jobs found before, then write. */
-export const RUNS = ['full', 'write', 'older'];
+/** full: search, score and write. write: only write the best waiting jobs. older: score jobs found before, then write. links: only the links you pasted, nothing else. */
+export const RUNS = ['full', 'write', 'older', 'links'];
+/** A link you pasted yourself. Jobs from alert emails share its source, but not this mark. */
+export const isMyLink = j => j.source === 'inbox' && j.source_id === 'link';
 config.run = 'full'; config.send = 'ask';
 export function useChoices(c) {
   if (c.steps) steps = { ...steps, ...c.steps };
@@ -354,6 +376,7 @@ export async function ask(req) {
   const step = aiFor(req.task), tries = [step, step.backup].filter(Boolean);
   let error;
   for (const [i, ai] of tries.entries()) {
+    cancellable.getStore()?.throwIfAborted();
     const id = idOf(ai), uses = []; let called = false;
     if (spent.has(id)) { error ??= new LimitError(spent.get(id)); continue; }
     if (!Object.hasOwn(engines, ai.engine)) throw new Error(`Unknown AI "${ai.engine}". Use ${Object.keys(engines).join(', ')}.`);
@@ -367,6 +390,7 @@ export async function ask(req) {
       failed.delete(id);
       return answer;
     } catch (e) {
+      if (isStopped()) throw e; // cancelled, so the AI is not to blame and its backup is not asked
       // Out of reach for the rest of this step: a used-up limit, a program that is not there, or two failures in a row.
       const times = (failed.get(id) || 0) + 1; failed.set(id, times);
       const out = e instanceof LimitError || e.code === 'ENOENT' || (tries.length > 1 && times >= 2), next = tries.slice(i + 1).find(x => !spent.has(idOf(x)));

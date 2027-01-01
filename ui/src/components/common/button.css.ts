@@ -62,6 +62,23 @@ export const tones = styleVariants({
   small: { minHeight: 32, padding: '4px 12px', borderRadius: 16 },
 })
 
+// An icon in the corner of a field or a text, see Copyable.tsx.
+export const inside = style({
+  position: 'absolute',
+  top: 4,
+  right: 4,
+  width: 36,
+  minHeight: 36,
+  padding: 0,
+  borderRadius: 8,
+  background: 'none',
+  boxShadow: 'none',
+  color: color.dim,
+  selectors: { '&:hover:enabled': { color: color.text } },
+})
+export const copyable = style({ position: 'relative' })
+globalStyle(`${copyable} > :first-child`, { paddingRight: 48 })
+
 export const hold = style({
   touchAction: 'none',
   userSelect: 'none',

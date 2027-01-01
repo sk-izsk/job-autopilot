@@ -3,6 +3,7 @@ import { Button } from '@components/common/Button'
 import { ExternalLink } from '@components/common/ExternalLink'
 import { HoldButton } from '@components/common/HoldButton'
 import { ByHandSteps } from '@components/job/ByHandSteps'
+import { DeleteButton } from '@components/job/DeleteButton'
 import { DescriptionForm } from '@components/job/DescriptionForm'
 import { Documents } from '@components/job/Documents'
 import { FitSummary } from '@components/job/FitSummary'
@@ -12,17 +13,34 @@ import { OutcomePicker } from '@components/job/OutcomePicker'
 import { RecruiterEmail } from '@components/job/RecruiterEmail'
 import { SkillQuestions } from '@components/job/SkillQuestions'
 import { SubmitForm } from '@components/job/SubmitForm'
+import { PATHS } from '@routes/paths'
 import { useJobAction } from '@hooks/useJobAction'
 import { box, card, dim, row } from '@styles/layout.css'
+import { focusAttention } from '@utils/attention'
 import { cx } from '@utils/cn'
-import { getJobActions, getMessage } from '@utils/jobs'
-import { Check, FolderOpen, RotateCcw, SkipForward } from 'lucide-react'
-import React from 'react'
+import { getJobActions, getMessage, isByEmail } from '@utils/jobs'
+import { Check, FolderOpen, RotateCcw, Ban, Bookmark, Undo2 } from 'lucide-react'
+import React, { useEffect } from 'react'
+import { useNavigate } from 'react-router'
 
 export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
   const act = useJobAction(job.id)
   const can = getJobActions(job)
+  const navigate = useNavigate()
   const message = getMessage(job)
+  // With little to do on the left, the documents and the email go there, so no half stays empty.
+  const isShort = !can.questions && !can.description && !can.skillQuestions
+  const papers = (
+    <>
+      {isByEmail(job) ? <RecruiterEmail job={job} /> : null}
+      {can.documents ? <Documents job={job} /> : null}
+    </>
+  )
+  const experience = can.addExperience ? <SkillQuestions job={job} isOptional /> : null
+  const email = isByEmail(job) ? null : <RecruiterEmail job={job} />
+
+  // Only when it opens, so nothing moves while you work on it.
+  useEffect(focusAttention, [])
 
   return (
     <>
@@ -80,12 +98,15 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
               </div>
             ) : null}
             <SubmitForm job={job} />
+            {isShort ? papers : null}
+            {isShort ? experience : null}
+            {isShort ? email : null}
           </div>
           <div>
-            {can.documents ? <Documents job={job} /> : null}
+            {isShort ? null : papers}
             {job.gap_block ? <FitSummary job={job} /> : null}
-            {can.addExperience ? <SkillQuestions job={job} isOptional /> : null}
-            <RecruiterEmail job={job} />
+            {isShort ? null : experience}
+            {isShort ? null : email}
             {job.note || job.handoff ? (
               <details>
                 <summary>Company note and interview handoff</summary>
@@ -107,17 +128,42 @@ export const JobPage: React.FC<{ job: Job }> = ({ job }) => {
               I already applied
             </Button>
           ) : null}
+          {can.restore ? (
+            <Button tone="go" onPress={() => act('restore')}>
+              <Undo2 />
+              Move back
+            </Button>
+          ) : null}
           {can.retry ? (
             <Button onPress={() => act('retry')}>
               <RotateCcw />
               Write it again
             </Button>
           ) : null}
-          {can.skip ? (
-            <HoldButton onConfirm={() => act('skip')}>
-              <SkipForward />
-              Hold to skip this job
+          {can.later ? (
+            <HoldButton
+              onConfirm={async () => {
+                await act('later')
+                void navigate(PATHS.home)
+              }}
+            >
+              <Bookmark />
+              Hold to save for later
             </HoldButton>
+          ) : null}
+          {can.skip ? (
+            <HoldButton
+              onConfirm={async () => {
+                await act('skip')
+                void navigate(PATHS.home)
+              }}
+            >
+              <Ban />
+              Hold to skip
+            </HoldButton>
+          ) : null}
+          {can.delete ? (
+            <DeleteButton job={job} onDeleted={() => void navigate(PATHS.home)} />
           ) : null}
         </footer>
       </article>

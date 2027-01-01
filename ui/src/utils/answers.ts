@@ -38,8 +38,8 @@ export const getHint = ({ type, required, why }: Question) => {
   return /^(required|optional)\b/i.test(reason) ? reason : reason ? `${word}: ${reason}` : word
 }
 
-export const getLabel = ({ label, required }: Question) =>
-  required && !/[*✱]\s*$/.test(label) ? `${label} *` : label
+/** The star of a required question is drawn by the page, see Label. */
+export const getLabel = ({ label }: Question) => label.replace(/\s*[*✱]+\s*$/, '')
 
 /** The skill questions have a box each and are sent as one numbered text. */
 export const toNumberedText = (answers: string[]) =>

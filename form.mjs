@@ -1,6 +1,7 @@
 // Reads an application form, and fills it in with approved answers.
 import './lib.mjs'; // first: tells Playwright where the browser is
 import { chromium } from 'playwright';
+import { scan } from './extension/scan.mjs';
 
 export const MANUAL_SITES = /(^|\.)(linkedin|indeed)\.com$/;
 // These make you create an account for each employer before they show the form.
@@ -13,78 +14,14 @@ export const asksCaptcha = url => hasPages(url) || /(^|\.)lever\.co$/.test(new U
 export const youSubmit = url => asksCaptcha(url) && !hasPages(url);
 export const isManualSite = url => MANUAL_SITES.test(new URL(url).hostname);
 
+/** The site turned the program away and shows a short refusal instead of its page. That is its choice, so the job is yours to open. */
+export const isRefusal = (title, text) => text.length < 1500 && [title, text].some(t => /^\s*(access denied|403 forbidden|just a moment|attention required|pardon our interruption)/i.test(t || ''));
+
 function applyUrl(raw) {
   const u = new URL(raw);
   if (/(^|\.)lever\.co$/.test(u.hostname) && !u.pathname.endsWith('/apply')) u.pathname += '/apply';
   if (u.hostname === 'jobs.ashbyhq.com' && !u.pathname.endsWith('/application')) u.pathname += '/application';
   return u.href;
-}
-
-// Runs inside the page: lists the fields and marks each with data-ap so we can find it again.
-function scan() {
-  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
-  const shown = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-  const byIds = ids => clean((ids || '').split(/\s+/).map(i => document.getElementById(i)?.textContent || '').join(' '));
-  const own = e => clean(byIds(e.getAttribute('aria-labelledby')) || (e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.textContent) || e.closest('label')?.textContent || e.getAttribute('aria-label'));
-  const INPUTS = 'input:not([type=hidden]):not([aria-hidden=true]), select, textarea';
-  const isLabelOf = (l, e) => !e.contains(l) && !l.contains(e) && !l.querySelector('input') && !(l.htmlFor && /^(radio|checkbox)$/.test(document.getElementById(l.htmlFor)?.type));
-  // Finds the question text around a field, stopping before it reaches a neighbouring field.
-  const question = e => {
-    const entry = e.closest('fieldset, [role="group"], [role="radiogroup"], [class*="field-entry" i], [class*="application-question" i]');
-    for (let p = e.parentElement, i = 0; p && i < 6; p = p.parentElement, i++) {
-      if (p !== entry && !entry?.contains(p) && [...p.querySelectorAll(INPUTS)].some(x => x !== e && !e.contains(x))) return null;
-      const l = [...p.querySelectorAll('legend, label, [class*="label" i], [class*="question-title" i]')].find(l => clean(l.textContent) && isLabelOf(l, e));
-      if (l) return l;
-    }
-    return null;
-  };
-  const near = e => clean(question(e)?.textContent);
-  const isReq = (e, label) => e.required || e.getAttribute('aria-required') === 'true' || /[*✱]\s*$|\(required\)/i.test(label) || /(^|[\s_-])required/i.test(question(e)?.className || '');
-  const fields = [], groups = new Set();
-  let n = 0;
-  const add = (e, type, label, extra = {}) => {
-    e.setAttribute('data-ap', ++n);
-    fields.push({ n, type, label: label.slice(0, 600), key: `${type}:${e.name || e.id || label}`, required: isReq(e, label), options: [], named: !!(e.name || e.id), ...extra });
-  };
-  for (const e of document.querySelectorAll('input, select, textarea')) {
-    const type = e.type;
-    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(type) || (type === 'search' && (e.getAttribute('role') !== 'combobox' || e.closest('header, nav') || /lang/i.test(e.name + e.id))) || /_(work|education)History_/.test(e.id) || e.disabled || /captcha/i.test(e.name + e.id)) continue;
-    // Hidden helper fields and bot traps: people never see these, so never fill them.
-    if (!['file', 'radio', 'checkbox'].includes(type) && (e.getAttribute('aria-hidden') === 'true' || e.closest('[aria-hidden="true"]') || e.tabIndex < 0)) continue;
-    if (type === 'file') {
-      let label = clean(`${own(e)} ${near(e)}`) || e.name || e.id;
-      // Some upload boxes are named only by their button, such as "Add Cover Letter".
-      if (!/resume|résumé|\bcv\b|cover/i.test(label + e.name)) for (let p = e.parentElement, i = 0; p && i < 5 && p.querySelectorAll('input[type=file]').length === 1; p = p.parentElement, i++) { const b = p.querySelector('button'); if (b && clean(b.textContent)) { label = `${label} ${clean(b.textContent)}`; break; } }
-      add(e, 'file', label); continue;
-    }
-    if (type === 'radio' || type === 'checkbox') {
-      const set = type === 'radio' && !e.name && e.closest('[role="radiogroup"], [class*="radio-group" i], fieldset');
-      const same = e.name ? [...document.querySelectorAll(`input[type="${type}"][name="${CSS.escape(e.name)}"]`)] : set ? [...set.querySelectorAll('input[type=radio]')] : [e];
-      if (type === 'checkbox' && same.length === 1) {
-        // Yes/No button pairs often hide a checkbox behind them.
-        const box = e.parentElement, btns = [...(box?.querySelectorAll('button') || [])].filter(b => /^(yes|no)$/i.test(clean(b.textContent)));
-        if (btns.length === 2) { add(box, 'buttons', near(e) || near(box) || own(e), { key: `buttons:${e.name || e.id}`, options: btns.map(b => clean(b.textContent)) }); fields.at(-1).required = isReq(e, fields.at(-1).label); continue; }
-        if (shown(e) || shown(e.closest('label') || e)) { const q = near(e), l = own(e); add(e, 'checkbox', q && l && q !== l ? `${q} - ${l}` : l || q, { options: ['yes'], key: `checkbox:${e.name || e.id}:${l}` }); fields.at(-1).required = e.required || e.getAttribute('aria-required') === 'true'; }
-        continue;
-      }
-      const group = set || type + e.name;
-      if (groups.has(group)) continue;
-      groups.add(group);
-      let box = e.parentElement;
-      while (box && !same.every(x => box.contains(x))) box = box.parentElement;
-      const legend = byIds(box?.closest('[role="radiogroup"],[role="group"]')?.getAttribute('aria-labelledby')) || clean(box?.closest('fieldset')?.querySelector('legend')?.textContent) || near(e) || near(box || e);
-      same.forEach(x => x.setAttribute('data-ap-opt', clean(own(x) || x.value)));
-      add(box, type === 'radio' ? 'radio' : 'checkboxes', legend, { key: `${type}:${e.name || legend}`, options: same.map(x => clean(own(x) || x.value)) });
-      fields.at(-1).required = same.some(x => isReq(x, legend));
-      continue;
-    }
-    if (!shown(e)) continue;
-    const label = own(e) || near(e) || e.placeholder || e.name || '';
-    if (e.tagName === 'SELECT') add(e, 'select', label, { options: [...e.options].filter(o => o.value).map(o => clean(o.textContent)) });
-    else if (e.getAttribute('role') === 'combobox' || e.getAttribute('aria-haspopup') === 'listbox') add(e, 'combobox', label);
-    else add(e, e.tagName === 'TEXTAREA' ? 'textarea' : type || 'text', label);
-  }
-  return fields;
 }
 
 async function findForm(page) {
@@ -104,7 +41,7 @@ async function open(page, url) {
     const links = page.locator('a[href]:visible, button:visible').filter({ hasText: /^\s*(apply|apply now|apply for this (job|position|role)|apply on company (site|website)|apply without an account|apply as (a )?guest|continue as (a )?guest)\s*[→↗>]?\s*$/i });
     const here = page.url().split('#')[0];
     const all = await links.evaluateAll(els => els.map(e => e.tagName === 'A' ? e.href : ''));
-    const i = all.findIndex(h => !h.startsWith('http') || h.split('#')[0] !== here);
+    const i = all.findIndex(h => !/^(mailto|tel):/i.test(h) && (!h.startsWith('http') || h.split('#')[0] !== here));
     if (i < 0) return null;
     await rejectCookies(page);
     if (all[i].startsWith('http')) {
@@ -129,13 +66,26 @@ async function readOptions(page, { frame, fields }) {
   }
 }
 
+/** Email addresses on the page with the words around them, also those behind a button. Not the general ones in the header or footer. */
+const emailsOn = page => within(page.evaluate(() => {
+  const out = {}, general = e => e.closest('header, footer, nav, script, style');
+  for (const a of document.querySelectorAll('a[href^="mailto:" i]')) {
+    try { const u = new URL(a.href), to = decodeURIComponent(u.pathname); if (to && !general(a)) out[to] = `${a.textContent.trim()} ${u.searchParams.get('subject') || ''}`.trim().slice(0, 200); } catch { /* a broken link */ }
+  }
+  for (let w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), t; (t = w.nextNode());) {
+    if (general(t.parentElement)) continue;
+    for (const to of t.data.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi) || []) out[to] ??= t.parentElement.textContent.trim().slice(0, 200);
+  }
+  return Object.fromEntries(Object.entries(out).slice(0, 8));
+}), {});
+
 export async function readForm(url) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     const form = await open(page, url);
-    const text = `${await page.title()}\n${await page.locator('body').innerText()}`;
-    if (!form) return { url: page.url(), fields: null, text };
+    const title = await page.title(), body = await page.locator('body').innerText(), text = `${title}\n${body}`;
+    if (!form) return { url: page.url(), fields: null, refused: isRefusal(title, body), text, emails: await emailsOn(page) };
     await readOptions(page, form);
     return { url: page.url(), fields: form.fields, text };
   } finally { await browser.close(); }
@@ -154,6 +104,11 @@ export function pickPlace(options, value) {
 // Boxes for extra papers, such as "Additional Attachments", take the cover letter too. One that asks only for something else, such as a transcript, does not.
 const EXTRA = /\b(additional|other|supporting|supplementa\w+|extra|optional|more)\b.{0,20}\b(attachments?|documents?|files?|materials?|uploads?)\b/i;
 export const fileKind = f => { const t = `${f.label} ${f.key}`; return /cover/i.test(t) ? 'cover' : /resume|résumé|\bcv\b/i.test(t) ? 'resume' : EXTRA.test(t) ? 'cover' : null; };
+
+/** Some pages have an extra "autofill from resume" box, so real (required, named) ones go first, and a real cover letter box before an "additional documents" one. */
+export const uploadBoxes = fields => fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named);
+/** An optional country right before a phone box is its dialling code: no phone, no country. */
+export const dialCode = (fields, f, given) => { const next = fields[fields.indexOf(f) + 1]; return !f.required && /^country( code)?$/i.test(f.label.trim()) && next?.type === 'tel' && !given(next); };
 
 // A frame that never finishes loading, such as a CAPTCHA, must not hold everything up.
 const within = (promise, other, ms = 3000) => { let t; return Promise.race([promise.catch(() => other), new Promise(r => { t = setTimeout(r, ms, other); })]).finally(() => clearTimeout(t)); };
@@ -174,13 +129,28 @@ export async function rejectCookies(page, wait = 0) {
   if (await b.count()) { await b.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); }
 }
 
+/** The same words, whatever the spaces and stars around them. */
+export const sameQuestion = (a, b) => { const words = f => f.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); return words(a) === words(b); };
 /** Some sites give a question a new id on every visit. Finds its answer by the exact question text. When that text is there twice, by its place among them. */
 export function matchAnswers(fields, saved, answers) {
-  const out = { ...answers }, twins = (list, f) => list.filter(x => x.type === f.type && x.label === f.label);
+  const out = { ...answers }, twins = (list, f) => list.filter(x => x.type === f.type && sameQuestion(x, f));
   // rc_select_3 is only a running number, so the same one can be another question next time.
   const known = new Set(saved.map(f => f.key).filter(k => !/rc_select_\d+$/.test(k)));
   for (const f of fields) if (!known.has(f.key) && f.label) { const now = twins(fields, f), was = twins(saved, f); if (now.length === was.length) out[f.key] = answers[was[now.indexOf(f)].key] || ''; }
   return out;
+}
+
+/** Some sites (JazzHR) hide the upload box behind an "Attach resume" link. A file put in it is sent, but you would not see it in the window. */
+async function showUpload(page, box) {
+  const ignore = () => {}; page.on('filechooser', ignore); // so a link that opens the file window does not leave it on your screen
+  await within(box.evaluate(e => {
+    if (e.checkVisibility()) return;
+    for (let p = e.parentElement; p && p.querySelectorAll('input[type=file]').length === 1; p = p.parentElement) {
+      const link = [...p.querySelectorAll('a')].find(a => a.checkVisibility() && /^(#|javascript:|$)/i.test(a.getAttribute('href') || '') && /^(attach|upload)( (a|your))? (resume|résumé|cv|cover letter|file)( file)?$/i.test(a.textContent.trim()));
+      if (link) return link.click();
+    }
+  }), null);
+  await page.waitForTimeout(100); page.off('filechooser', ignore);
 }
 
 // Returns the required questions it could not fill. Never presses submit.
@@ -198,17 +168,14 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   await rejectCookies(page, 2500);
   const missing = [];
   const attached = new Set();
-  // Some pages have an extra "autofill from resume" slot, so real (required, named) slots go first.
-  const slots = fields.filter(f => f.type === 'file').sort((a, b) => /cover/i.test(b.label + b.key) - /cover/i.test(a.label + a.key) || b.required - a.required || b.named - a.named); // a real cover letter box before an "additional documents" one
+  const slots = uploadBoxes(fields);
   for (const f of slots) {
     const file = files[fileKind(f)];
-    if (file && !attached.has(file)) { await find(f); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
+    if (file && !attached.has(file)) { await find(f); await showUpload(page, at(f)); if (!await at(f).setInputFiles(file, { timeout: 8000 }).then(() => true, () => false)) { if (f.required) missing.push(f.label); continue; } attached.add(file); await page.waitForTimeout(2500); if (!await uploaded(page, frame)) missing.push(`${f.label.slice(0, 40)} (the site is still uploading it)`); }
     else if (f.required && !attached.has(file)) missing.push(f.label);
   }
   if (files.resume && !attached.has(files.resume)) missing.push('Resume upload');
-  // An optional country right before a phone box is its dialling code: no phone, no country.
-  const dialCode = f => { const next = fields[fields.indexOf(f) + 1]; return !f.required && /^country( code)?$/i.test(f.label.trim()) && next?.type === 'tel' && !given(next); };
-  for (const f of fields.filter(f => f.type !== 'file' && !dialCode(f))) {
+  for (const f of fields.filter(f => f.type !== 'file' && !dialCode(fields, f, given))) {
     const v = given(f);
     try {
       if (!v) { if (f.required) missing.push(f.label); continue; }
@@ -258,6 +225,15 @@ export async function fillForm(page, { frame, fields }, answers, files) {
   return missing;
 }
 
+/** Goes to the first question that is still open, so you see it at once in the window. */
+async function showMissing(frame, missing) {
+  const fields = await within(frame.evaluate(scan), []), f = fields.find(f => missing.includes(f.label));
+  if (f) await within(frame.locator(`[data-ap="${f.n}"]`).evaluate(e => {
+    e.scrollIntoView({ block: 'center' }); e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '3px';
+    (e.matches('input, select, textarea') ? e : e.querySelector('input, select, textarea, button'))?.focus({ preventScroll: true });
+  }), null);
+}
+
 const CAPTCHA = 'iframe[src*="hcaptcha.com"]:visible, iframe[src*="recaptcha/api2/bframe"]:visible, iframe[src*="recaptcha/api2/anchor"]:not([src*="size=invisible"]):visible, iframe[src*="challenges.cloudflare.com"]:visible';
 const DONE = /thank(s| you) for (applying|your (application|submission))|application (has been |was |is )?(successfully )?(submitted|received)|we('ve| have) received your application/i;
 
@@ -266,6 +242,9 @@ const APPLIED = /(?<!\bif )\b(you(['’]ve| have)? already (applied|submitted an
 const EMAIL_USED = /e-?mail( address)?\b.{0,40}\b(already|in use|been used|is taken)/i;
 // One short sentence at a time: a page can hold one huge line, and searching that whole froze the program.
 export const emailUsed = text => text.split(/[.!?\n]/).find(t => t.length < 500 && EMAIL_USED.test(t))?.trim();
+
+// The site does not accept this window, such as Lever: "There was an error verifying your application".
+const REFUSED = /error verifying your application|flagged as (possible |potential )?spam/i;
 
 const SUBMITS = /^submit( (your )?application)?$|^(send|apply|apply now)$/i, NEXT = /^(next|continue|next (step|page)|(save|submit) (and|&) (continue|next))$/i;
 // Which visible buttons match, by position.
@@ -319,12 +298,17 @@ export async function apply({ url, saved = [], answers, files, submit, onState, 
       else { onState?.('submitting', 'Pressing submit'); pressed = maySend = true; await hits[0].click(); }
     }
     if (why) maySend = true;
+    await showMissing(form.frame, missing);
     if (why) onState?.('your_turn', `${why}. Finish it in the open browser window, then press submit there.`);
     const until = Date.now() + (why ? waitForPerson : 25_000);
-    let end = until, asked = !!why;
+    let end = until, asked = !!why, refused = false;
     while (Date.now() < end) {
       if (page.isClosed() || !browser.isConnected()) break;
       if (!already && DONE.test(await text())) return { status: 'submitted', message: 'The site confirmed your application.' };
+      if (!refused && REFUSED.test(await text()) && !REFUSED.test(before)) {
+        refused = asked = true; end = Date.now() + waitForPerson;
+        onState?.('your_turn', 'The site refused this window, so it did not take your application. Open the form in your own browser and copy the answers below.');
+      }
       const used = pressed && emailUsed(await text());
       // It already has your application, so there is nothing left to send, and never with another address.
       if (!already && APPLIED.test(await text()) && !APPLIED.test(before)) return { status: 'submitted', message: `The site already has your application for this role. It says: "${(await text()).split(/[.!?\n]/).find(t => t.length < 500 && APPLIED.test(t))?.trim() || 'already applied'}"` };
@@ -356,6 +340,7 @@ async function walk({ page, form, missing, why, byHand, files, answerPage, onSta
   const yours = say => { waiting = 0; onState?.('your_turn', say); };
   // Page 1 was approved, a later page has only what is saved or known. Either way an open question stops it.
   const goOn = async (left, note) => {
+    await showMissing(frame, left);
     if (left.length || note) return yours(`Page ${n}: ${left.length ? `answer ${left.map(l => `"${l.slice(0, 90)}"`).join('; ')}` : note}, then press Next in the browser window. I fill in the pages after it.`);
     const next = await buttonsLike(frame, NEXT);
     if (next.length !== 1) return yours(`Page ${n} is filled in. Check it and continue in the browser window.`);

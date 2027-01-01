@@ -5,6 +5,7 @@ import { closeModal } from '@stores/modalStore'
 import { useProgramStore } from '@stores/programStore'
 import { useSoundStore } from '@stores/soundStore'
 import { useToastStore } from '@stores/toastStore'
+import { STAGES } from '@utils/jobs'
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach } from 'vitest'
 
@@ -26,7 +27,12 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
   useDraftStore.setState({ drafts: {} })
-  useListStore.setState({ day: null, search: '', folded: [] })
+  useListStore.setState({
+    day: null,
+    search: '',
+    folded: [],
+    columns: STAGES.map(({ title }) => title),
+  })
   useProgramStore.setState({ isClosed: false })
   closeModal()
   useSoundStore.setState({ isOn: false })

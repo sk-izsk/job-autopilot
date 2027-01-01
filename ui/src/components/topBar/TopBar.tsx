@@ -16,12 +16,23 @@ import { openModal } from '@stores/modalStore'
 import { showToast } from '@stores/toastStore'
 import { hiddenText, pill, pills } from '@styles/layout.css'
 import { cx } from '@utils/cn'
-import { Bell, ChartColumn, CircleStop, House, Keyboard, Plus, Settings, Sheet } from 'lucide-react'
+import {
+  Bell,
+  ChartColumn,
+  CircleStop,
+  House,
+  Keyboard,
+  ListChecks,
+  Plus,
+  Settings,
+  Sheet,
+} from 'lucide-react'
 import React, { useRef } from 'react'
 import { NavLink, useLocation } from 'react-router'
 
 const PAGES = [
   { path: PATHS.home, title: 'Home', Icon: House },
+  { path: PATHS.scored, title: 'Scored jobs', Icon: ListChecks },
   { path: PATHS.settings, title: 'Settings', Icon: Settings },
   { path: PATHS.usage, title: 'Token use', Icon: ChartColumn },
 ]

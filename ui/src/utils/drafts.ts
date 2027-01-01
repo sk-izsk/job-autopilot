@@ -4,6 +4,10 @@ import { toFieldValue } from '@utils/answers'
 
 const getJobDrafts = (jobId: number) => `job ${jobId} `
 
+/** What you typed for a job that is gone. Its number can be given to a new job. */
+export const clearJobDrafts = (jobId: number) =>
+  useDraftStore.getState().clearDrafts(getJobDrafts(jobId))
+
 export const getAnswerDraft = (jobId: number, { key }: Pick<Question, 'key'>) =>
   `${getJobDrafts(jobId)}answer ${key}`
 

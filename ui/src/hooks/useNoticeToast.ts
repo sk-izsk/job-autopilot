@@ -17,7 +17,7 @@ export const useNoticeToast = (notices: Notice[] | undefined, isDrawerOpen: bool
     newest.current = first?.id ?? 0
 
     if (isNew && first && !isDrawerOpen && !useToastStore.getState().text) {
-      showToast(first.text, false)
+      showToast(first.text, false, first.job_id ?? undefined)
       playSound('alert')
     }
   }, [notices, isDrawerOpen])

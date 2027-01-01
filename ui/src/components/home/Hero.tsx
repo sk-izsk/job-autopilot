@@ -1,5 +1,6 @@
 import { Cup } from '@components/common/Cup'
 import * as styles from '@components/home/home.css'
+import { CancelButton } from '@components/topBar/CancelButton'
 import { RunTimes } from '@components/topBar/RunProgress'
 import { useToday } from '@hooks/useClock'
 import { useOverview } from '@hooks/useOverview'
@@ -24,7 +25,9 @@ export const Hero: React.FC<PropsWithChildren> = ({ children }) => {
   const today = useToday()
   const isRunning = overview?.running ?? false
   const work = isRunning ? getWork({ ...overview!, writing: 0 }) : null
-  const shown = jobs.filter((job) => isOnDay(job, day, today)).length
+  const shown = jobs.filter(
+    (job) => !['dismissed', 'skipped'].includes(job.status) && isOnDay(job, day, today),
+  ).length
   const applied = countPlaces(jobs, day, today, 'submitted')
   const waiting = countNeedsYou(jobs, day, today)
   const percent = isRunning ? (work?.pct ?? 0) : shown > 0 ? (applied / shown) * 100 : 0
@@ -64,6 +67,7 @@ export const Hero: React.FC<PropsWithChildren> = ({ children }) => {
             <p>
               <RunTimes progress={overview?.progress} />
             </p>
+            <CancelButton />
           </>
         ) : (
           <>
