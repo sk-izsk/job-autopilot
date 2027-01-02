@@ -3,8 +3,8 @@ import { calendar } from '@components/board/calendar.css'
 import { button } from '@components/common/button.css'
 import { PillGroup } from '@components/common/PillGroup'
 import { useToday } from '@hooks/useClock'
-import { useListStore } from '@stores/listStore'
 import { formatDay } from '@utils/dates'
+import type { Day } from '@utils/jobs'
 import { CalendarDays } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 
@@ -16,11 +16,13 @@ const DAYS = [
 
 interface DayPickerProps {
   jobs: { day?: string | null }[]
+  day: Day
+  onChoose: (day: Day) => void
+  // What happened to the jobs on a day.
+  verb?: string
 }
 
-export const DayPicker: React.FC<DayPickerProps> = ({ jobs }) => {
-  const day = useListStore((state) => state.day)
-  const setDay = useListStore((state) => state.setDay)
+export const DayPicker: React.FC<DayPickerProps> = ({ jobs, day, onChoose, verb = 'added' }) => {
   const today = useToday()
   const calendarRef = useRef<HTMLDivElement>(null)
   const [isOpen, setIsOpen] = useState(false)
@@ -32,7 +34,7 @@ export const DayPicker: React.FC<DayPickerProps> = ({ jobs }) => {
         label="Days"
         options={DAYS}
         chosen={day === '' ? 'all' : shown === today ? 'today' : null}
-        onChoose={(value) => setDay(value === 'all' ? '' : null)}
+        onChoose={(value) => onChoose(value === 'all' ? '' : null)}
       />
       <button type="button" className={button} popoverTarget={CALENDAR_ID}>
         <CalendarDays />
@@ -44,7 +46,7 @@ export const DayPicker: React.FC<DayPickerProps> = ({ jobs }) => {
         className={calendar}
         popover="auto"
         role="dialog"
-        aria-label="Show jobs added on"
+        aria-label={`Show jobs ${verb} on`}
         onToggle={({ newState }) => setIsOpen(newState === 'open')}
       >
         {isOpen ? (
@@ -52,8 +54,9 @@ export const DayPicker: React.FC<DayPickerProps> = ({ jobs }) => {
             jobs={jobs}
             chosen={shown || today}
             today={today}
+            verb={verb}
             onChoose={(chosen) => {
-              setDay(chosen === today ? null : chosen)
+              onChoose(chosen === today ? null : chosen)
               calendarRef.current?.hidePopover()
             }}
           />

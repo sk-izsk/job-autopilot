@@ -2,6 +2,7 @@ import { Button } from '@components/common/Button'
 import { HoldButton } from '@components/common/HoldButton'
 import { button } from '@components/common/button.css'
 import * as styles from '@components/notices/notices.css'
+import { iconOnly } from '@components/topBar/topBar.css'
 import { useRefresh } from '@hooks/useJobAction'
 import { useNoticeToast } from '@hooks/useNoticeToast'
 import { useOverview } from '@hooks/useOverview'
@@ -59,9 +60,14 @@ export const NoticesDrawer: React.FC = () => {
             Hold to clear all
           </HoldButton>
         ) : null}
-        <button type="button" className={button} popoverTarget={NOTICES_ID}>
+        <button
+          type="button"
+          className={cx(button, iconOnly)}
+          popoverTarget={NOTICES_ID}
+          aria-label="Close"
+          title="Close"
+        >
           <X />
-          Close
         </button>
       </div>
       <ul className={styles.list}>

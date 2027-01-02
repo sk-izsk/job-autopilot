@@ -39,6 +39,8 @@ globalStyle(`${head} h2`, {
   fontSize: vars.text.head,
   lineHeight: '24px',
   letterSpacing: 0,
+  // On a narrow phone the buttons go below it instead of breaking the word.
+  overflowWrap: 'normal',
 })
 export const list = style({ display: 'grid', gap: 8, margin: 0, padding: 0, listStyle: 'none' })
 export const notice = style({

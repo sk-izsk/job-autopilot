@@ -24,7 +24,7 @@ const NO_JOBS: ScoredJob[] = []
 /** Everything that got a score but was not written, for you to have the last word. */
 const ScoredScreen: React.FC = () => {
   const { data, isError } = useQuery(scoredQuery)
-  const { day, search } = useListStore()
+  const { day, search, setDay } = useListStore()
   const today = useToday()
   const navigate = useNavigate()
   const refresh = useRefresh()
@@ -73,7 +73,7 @@ const ScoredScreen: React.FC = () => {
       </p>
       <div className={board.tools}>
         <SearchBox />
-        <DayPicker jobs={jobs} />
+        <DayPicker jobs={jobs} day={day} onChoose={setDay} />
         <Button aria-pressed={isOnlyMine} onPress={() => setIsOnlyMine(!isOnlyMine)}>
           <Link2 />
           Added by you ({mine.length + waiting.length})

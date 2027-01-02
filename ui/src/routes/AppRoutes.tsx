@@ -1,4 +1,5 @@
 import { PATHS } from '@routes/paths'
+import AppliedScreen from '@screens/AppliedScreen'
 import HomeScreen from '@screens/HomeScreen'
 import JobScreen from '@screens/JobScreen'
 import ScoredScreen from '@screens/ScoredScreen'
@@ -13,6 +14,7 @@ export const AppRoutes = () => (
     <Route path={PATHS.home} element={<HomeScreen />} />
     <Route path={PATHS.all} element={<SendAllScreen />} />
     <Route path={PATHS.scored} element={<ScoredScreen />} />
+    <Route path={PATHS.applied} element={<AppliedScreen />} />
     <Route path={PATHS.settings} element={<SettingsScreen />} />
     <Route path={PATHS.usage} element={<UsageScreen />} />
     <Route path="/:id" element={<JobScreen />} />

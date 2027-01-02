@@ -341,6 +341,19 @@ add(
   { applied_at: new Date().toISOString(), email_status: 'unknown' },
   { email_to: 'jo@example.com', email_subject: 'Hi', email_body: 'Hello' },
 )
+add(
+  'Support engineer',
+  'Old Lighthouse',
+  77,
+  'submitted',
+  {
+    applied_at: new Date(Date.now() - 40 * 864e5).toISOString(),
+    listed_at: new Date(Date.now() - 41 * 864e5).toISOString().slice(0, 19),
+    outcome: 'Interview',
+  },
+  { pages: 1 },
+  [],
+)
 add(LONG, 'Société Générale d’Été <img src=x onerror=alert(1)>', 69, 'ready', {
   url: 'javascript:alert(1)',
   message: '<b>Not bold</b>',
