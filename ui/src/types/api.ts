@@ -49,6 +49,10 @@ export interface Job {
   canRestore?: boolean
   emailStatus?: string | null
   outcome?: string | null
+  // The moment you applied, in UTC. It stays when the job is offered again or its documents are deleted.
+  appliedOn?: string | null
+  // The day a search found it.
+  foundOn?: string | null
   gap_block?: string | null
   gap_questions?: string[] | null
   gap_found?: (string | null)[] | null
@@ -101,6 +105,8 @@ export interface Overview {
   cancelling?: boolean
   progress?: Progress | null
   notices: Notice[]
+  // Documents are deleted after this many days.
+  keepFilesDays?: number
   jobs: Job[]
 }
 

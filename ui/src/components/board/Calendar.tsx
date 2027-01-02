@@ -21,11 +21,12 @@ interface CalendarProps {
   jobs: { day?: string | null }[]
   chosen: string
   today: string
+  verb: string
   onChoose: (day: string) => void
 }
 
 /** Tab reaches one day, and the arrow and Page keys move from there. */
-export const Calendar: React.FC<CalendarProps> = ({ jobs, chosen, today, onChoose }) => {
+export const Calendar: React.FC<CalendarProps> = ({ jobs, chosen, today, verb, onChoose }) => {
   const gridRef = useRef<HTMLDivElement>(null)
   // The month buttons change the day too, but must keep the focus themselves.
   const isMovingFocus = useRef(true)
@@ -110,7 +111,7 @@ export const Calendar: React.FC<CalendarProps> = ({ jobs, chosen, today, onChoos
         })}
       </div>
       <div className={styles.foot}>
-        <small>A dot means jobs were added</small>
+        <small>A dot means jobs were {verb}</small>
         <button type="button" className={cx(button, tones.small)} onClick={() => onChoose(today)}>
           Today
         </button>

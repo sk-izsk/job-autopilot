@@ -725,19 +725,142 @@ describe('jobs that leave the normal path', () => {
   })
 })
 
-describe('the Google Sheet', () => {
-  it('says to paste before the sheet opens, and only then copies', async () => {
-    const program = startFakeProgram()
-    program.answer('/api/sheet', () => ({ again: false }))
-    open()
+describe('the applied jobs', () => {
+  const getCompanies = () => screen.getAllByRole('rowheader').map(({ textContent }) => textContent)
+  const jobs = [
+    makeJob({
+      id: 1,
+      company: 'Older Co',
+      status: 'submitted',
+      day: '2026-11-01',
+      appliedOn: '2026-11-02T17:00:00.000Z',
+      foundOn: '2026-11-01',
+      score: 90,
+      outcome: 'Interview',
+      files: [],
+      pages: 1,
+    }),
+    makeJob({
+      id: 2,
+      company: 'Newer Co',
+      status: 'unconfirmed',
+      appliedOn: '2026-12-20T17:00:00.000Z',
+      foundOn: '2026-12-19',
+      score: 70,
+    }),
+    makeJob({
+      id: 3,
+      company: 'By Hand Co',
+      status: 'submitted',
+      appliedOn: '2026-12-10T17:00:00.000Z',
+      score: null,
+      files: [],
+    }),
+    makeJob({ id: 4, company: 'Never Sent Co' }),
+  ]
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Google Sheet' }))
-    expect(await screen.findByText(/a new, empty sheet/)).toBeVisible()
-    expect(program.posts).toHaveLength(0)
-    await userEvent.click(screen.getByRole('button', { name: 'Copy my list and open the sheet' }))
+  it('has every day, also a job that left the Applied column or lost its documents', async () => {
+    const program = startFakeProgram(jobs, { keepFilesDays: 30 })
+    open('#applied')
 
-    expect(await screen.findByText(/click cell A1 and press/)).toBeVisible()
-    expect(program.getPosts('/api/sheet')).toHaveLength(1)
+    const newer = within(await screen.findByRole('row', { name: /Newer Co/ }))
+    expect(getCompanies()).toEqual(['Newer Co', 'By Hand Co', 'Older Co'])
+    expect(newer.getByText('Now under: Check if it went through')).toBeVisible()
+    expect(newer.getByTitle('2026-12-19')).toBeVisible()
+    expect(newer.getByTitle('2026-12-27')).toBeVisible()
+    await userEvent.click(newer.getByRole('button', { name: /^CV/ }))
+    expect(program.getPosts('/api/jobs/2/show')[0].body).toEqual({ file: 'resume.pdf' })
+
+    const older = within(screen.getByRole('row', { name: /Older Co/ }))
+    expect(older.getByText('Deleted after 30 days')).toBeVisible()
+    expect(older.queryByTitle('2026-11-09')).toBeNull()
+    expect(
+      within(screen.getByRole('row', { name: /By Hand Co/ })).getByText('None written'),
+    ).toBeVisible()
+  })
+
+  it('shows the jobs you applied to on one day, and a search looks through every day', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-28T17:00:00Z') })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    startFakeProgram(jobs)
+    open('#applied')
+
+    await user.click(await screen.findByRole('button', { name: 'Pick a day' }))
+    // jsdom does not open a popover by itself.
+    const dialog = screen.getByLabelText('Show jobs applied to on')
+    fireEvent(dialog, Object.assign(new Event('toggle'), { newState: 'open' }))
+    await user.click(await within(dialog).findByLabelText(/December 10, 1 job$/))
+    expect(getCompanies()).toEqual(['By Hand Co'])
+
+    await user.type(screen.getByRole('searchbox'), 'older')
+    expect(getCompanies()).toEqual(['Older Co'])
+    await user.clear(screen.getByRole('searchbox'))
+
+    await user.click(screen.getByRole('button', { name: 'Today' }))
+    expect(screen.getByText('You did not apply to a job on this day.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'All days' }))
+    expect(getCompanies()).toHaveLength(3)
+  })
+
+  it('filters by status, score and source together, and clears them', async () => {
+    startFakeProgram([
+      ...jobs,
+      makeJob({
+        id: 5,
+        company: 'Linked Co',
+        status: 'submitted',
+        appliedOn: '2026-12-05T17:00:00.000Z',
+        score: 90,
+        source: 'linkedin',
+      }),
+    ])
+    open('#applied')
+
+    const score = await screen.findByRole('combobox', { name: 'Filter by score' })
+    await userEvent.selectOptions(score, '90 and up')
+    expect(getCompanies()).toEqual(['Linked Co', 'Older Co'])
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter by status' }),
+      'Interview',
+    )
+    expect(getCompanies()).toEqual(['Older Co'])
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter by source' }),
+      'linkedin',
+    )
+    expect(screen.getByText('No job matches.')).toBeVisible()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(getCompanies()).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull()
+    // A job without a score is in no range.
+    await userEvent.selectOptions(score, 'Below 60')
+    expect(screen.getByText('No job matches.')).toBeVisible()
+  })
+
+  it('searches, sorts with empty cells last, and changes a status', async () => {
+    const program = startFakeProgram(jobs)
+    open('#applied')
+
+    const score = await screen.findByRole('button', { name: 'Score' })
+    await userEvent.click(score)
+    expect(getCompanies()).toEqual(['Newer Co', 'Older Co', 'By Hand Co'])
+    await userEvent.click(score)
+    expect(getCompanies()).toEqual(['Older Co', 'Newer Co', 'By Hand Co'])
+    expect(screen.getByRole('columnheader', { name: 'Score' })).toHaveAttribute(
+      'aria-sort',
+      'descending',
+    )
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Newer Co/ }), 'Rejected')
+    expect(program.getPosts('/api/jobs/2/outcome')[0].body).toEqual({ value: 'Rejected' })
+
+    const search = screen.getByRole('searchbox')
+    await userEvent.type(search, 'older interview')
+    expect(getCompanies()).toEqual(['Older Co'])
+    await userEvent.type(search, ' nothing')
+    expect(screen.getByText('No job matches.')).toBeVisible()
+    await userEvent.clear(search)
   })
 })
 
@@ -990,5 +1113,21 @@ describe('the program', () => {
       expect(new Headers(options?.headers).get('x-token')).toBe('secret')
     }
     expect(JSON.stringify(localStorage)).not.toContain('secret')
+  })
+})
+
+describe('the Google Sheet', () => {
+  it('says to paste before the sheet opens, and only then copies', async () => {
+    const program = startFakeProgram()
+    program.answer('/api/sheet', () => ({ again: false }))
+    open()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Google Sheet' }))
+    expect(await screen.findByText(/a new, empty sheet/)).toBeVisible()
+    expect(program.posts).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Copy my list and open the sheet' }))
+
+    expect(await screen.findByText(/click cell A1 and press/)).toBeVisible()
+    expect(program.getPosts('/api/sheet')).toHaveLength(1)
   })
 })

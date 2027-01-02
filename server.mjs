@@ -62,6 +62,7 @@ function progressNow() {
   try { const since = statSync(started).mtimeMs, p = JSON.parse(readFileSync(f, 'utf8')); if (runCancelled()) return { ...p, text: 'Stopping', done: 0, total: 0, since }; return p.at >= since ? { ...p, since } : { text: 'Starting', done: 0, total: 0, pct: 0, since }; } catch { return { text: 'Starting', done: 0, total: 0, pct: 0 }; }
 }
 
+
 // Google Sheets opens in the browser where you are signed in, with the list on the clipboard ready to paste.
 async function openSheet() {
   await run('pbcopy', [], { input: writeSheet(), env: { LC_ALL: 'en_US.UTF-8' } });
@@ -143,7 +144,7 @@ function publicJob(j) {
   const prep = j.prep ? JSON.parse(j.prep) : null, form = j.form ? JSON.parse(j.form) : null;
   const { answers, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages } = prep || {};
   return { id: j.id, day: localDay(`${(j.listed_at || j.found_at).replace(' ', 'T')}Z`), url: j.url, title: j.title, company: j.company, location: j.location, posted: j.posted, source: j.source, score: j.score, tier: j.tier, reason: j.reason,
-    status: j.status, canRestore: !!j.saved_from, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
+    status: j.status, canRestore: !!j.saved_from, message: j.message, emailStatus: j.email_status, outcome: j.outcome, appliedOn: j.applied_at, foundOn: localDay(`${j.found_at.replace(' ', 'T')}Z`), gap_block, gap_questions, gap_found, trap, pivot, note, cover_text, email_to, email_subject, email_body, contact, handoff, pages, looking: looking.has(j.id),
     formUrl: form?.url, refused: !!form?.refused, canSubmit: !!form?.fields, captcha: !!form?.fields && asksCaptcha(form.url), youSubmit: !!form?.fields && youSubmit(form.url), complete: isComplete(j, form, prep), agreements: agreements(form, answers).map(f => `${tidy(f)} → ${answers[f.key].value}`), files: Object.keys(FILES).filter(f => existsSync(jobFiles(j)[f])),
     questions: (form?.fields || []).filter(f => f.type !== 'file').map(f => ({ key: f.key, label: tidy(f), help: f.help, type: f.type, required: f.required, options: f.options, value: answers?.[f.key]?.value || '', why: answers?.[f.key]?.why || '', last: answers?.[f.key]?.last })) };
 }
@@ -439,7 +440,7 @@ const doc = file && FILES[file[2]] && getJob(Number(file[1]));
       if (ext && !isExtension(req.headers['x-extension'])) return send(403, { error: 'That code is not right. Copy it again from Settings.' });
       if (!ext && req.headers['x-token'] !== token) return send(403, { error: 'Reload this page' });
       if (req.method === 'GET' && url.pathname === '/api/jobs') return send(200, {
-        practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), cancelling: existsSync(join(DATA, 'running')) && runCancelled(), progress: progressNow(), notices: notices(),
+        practice: !!process.env.AUTOPILOT_PRACTICE, auto: !!auto, running: existsSync(join(DATA, 'running')), cancelling: existsSync(join(DATA, 'running')) && runCancelled(), progress: progressNow(), notices: notices(), keepFilesDays: config.keepFilesDays,
         jobs: db.prepare(`SELECT * FROM jobs WHERE status NOT IN ('new','ranked') ORDER BY score DESC`).all().map(publicJob) });
       if (req.method === 'GET' && url.pathname === '/api/apify') return send(200, { on: config.useApify !== false, tokens: await apifyBalance() });
       if (req.method === 'GET' && url.pathname === '/api/settings') return send(200, settings());

@@ -100,7 +100,7 @@ export const Board: React.FC = () => {
     <section aria-label="Jobs">
       <div className={styles.tools}>
         <SearchBox />
-        <DayPicker jobs={jobs} />
+        <DayPicker jobs={jobs} day={day} onChoose={setDay} />
         {complete.length > 0 ? (
           <Link className={cx(button, styles.sendAll)} to={PATHS.all}>
             <Send />

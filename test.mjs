@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.AUTOPILOT_DATA = mkdtempSync(join(tmpdir(), 'autopilot-test-'));
@@ -778,4 +778,9 @@ test('whole path: gap question, documents, review page, approve', async () => {
   const file = jobFiles(getJob(id))['resume.pdf'];
   cleanUp(); assert.ok(existsSync(file));
   cleanUp(Date.now() + 31 * 864e5); assert.ok(!existsSync(file)); assert.equal(getJob(id).status, 'submitted');
+  // One that was offered again leaves the Applied column, but the page still gets what the Applied table needs.
+  mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, 'x'); update(id, { status: 'unconfirmed', found_at: '2026-12-01 17:00:00' });
+  cleanUp(Date.now() + 31 * 864e5); assert.equal(getJob(id).status, 'dismissed');
+  const all = await (await fetch(`${at}/api/jobs`, { headers: { 'x-token': token } })).json(), old = all.jobs.find(j => j.id === id);
+  assert.deepEqual([old.appliedOn, old.foundOn, old.files, old.pages > 0, all.keepFilesDays], [getJob(id).applied_at, '2026-12-01', [], true, 30]);
 });

@@ -117,6 +117,7 @@ The list shows one day, today when you open it. Pick another date, press **All d
 
 - **Drag:** drop a job anywhere in **Skipped** or **Saved for later** to put it there, and from those on **Needs you** or **Ready** to move it back to where it was. On any other column it opens at the step that is left. Dropping never sends anything. Drag a column by its title, or use the arrow keys on its handle, to change the order. This browser remembers it.
 - **Scored jobs:** every job that got a score but was not written, by the day it was scored, with its score, the reason and the posting. Tick the ones you like and press **Write**: your lowest score does not count for these. Automatic sending still leaves out anything that scores below it.
+- **Applied:** every job you ever applied to, in one table you can search, sort and narrow down to the day you applied, with its status, the day you applied, the day it was found and when to follow up. It stays there after its documents are deleted.
 - **Your own links:** paste one or many into **Add job links** at the top of the dashboard, separated by commas, spaces or new lines. **Run only my links** on the home page scores and writes just those, with no search. **Find new jobs** includes them too. A link that scores below your lowest score is not written, and Notifications says so.
 
 ## Voluntary questions
@@ -128,6 +129,8 @@ Gender, ethnicity, veteran, disability and similar questions are answered by the
 `data/applications/<Company>_<number>/` holds `Zeeshan_Resume_<Company>.pdf` and `Cover_letter_<Company>.pdf`. They are deleted 30 days after you applied (or after they were written, if you never applied). Change it with `keepFilesDays`. Copy out anything you need for a later interview.
 
 ## Your applications list
+
+The **Applied** page lists every job you applied to. Change a status there and it is saved at once. Filter by status, score and source, or pick the day you applied.
 
 **Google Sheet** on the page copies your applications, with the status and a follow-up date 7 days after you applied, and opens a new, empty Google Sheet. Click cell A1 there and press ⌘V to paste. To use the same sheet every time, copy its address from the browser and save it in Settings, under Google Sheet. Pasting again replaces columns A to J. The same list is always in `data/Applications.csv`, which is rewritten on every change, so don't edit it. Set Interview, Offer, Rejected or Withdrawn on the page, under "What happened?". A job with one of these is never offered for re-apply.
 

@@ -1,13 +1,18 @@
 import type { Job } from '@app-types/api'
 import { useJobAction } from '@hooks/useJobAction'
 import { showToast } from '@stores/toastStore'
-import { field, label } from '@styles/layout.css'
+import { field, hiddenText, label } from '@styles/layout.css'
 import { useMutation } from '@tanstack/react-query'
+import { NO_ANSWER, OUTCOMES } from '@utils/applied'
 import React, { useId } from 'react'
 
-const OUTCOMES = ['Interview', 'Offer', 'Rejected', 'Withdrawn']
+interface OutcomePickerProps {
+  job: Job
+  // Only read aloud, for where the column already says what this is.
+  hiddenLabel?: string
+}
 
-export const OutcomePicker: React.FC<{ job: Job }> = ({ job }) => {
+export const OutcomePicker: React.FC<OutcomePickerProps> = ({ job, hiddenLabel }) => {
   const id = useId()
   const act = useJobAction(job.id)
   const { mutate, variables, isPending } = useMutation({
@@ -17,8 +22,8 @@ export const OutcomePicker: React.FC<{ job: Job }> = ({ job }) => {
 
   return (
     <div>
-      <label className={label} htmlFor={id}>
-        What happened?
+      <label className={hiddenLabel ? hiddenText : label} htmlFor={id}>
+        {hiddenLabel ?? 'What happened?'}
       </label>
       <select
         id={id}
@@ -26,7 +31,7 @@ export const OutcomePicker: React.FC<{ job: Job }> = ({ job }) => {
         value={isPending ? variables : (job.outcome ?? '')}
         onChange={(event) => mutate(event.target.value)}
       >
-        <option value="">Applied, no answer yet</option>
+        <option value="">{NO_ANSWER}</option>
         {OUTCOMES.map((name) => (
           <option key={name}>{name}</option>
         ))}

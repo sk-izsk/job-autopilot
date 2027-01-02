@@ -19,6 +19,7 @@ import { cx } from '@utils/cn'
 import {
   Bell,
   ChartColumn,
+  CircleCheck,
   CircleStop,
   House,
   Keyboard,
@@ -33,6 +34,7 @@ import { NavLink, useLocation } from 'react-router'
 const PAGES = [
   { path: PATHS.home, title: 'Home', Icon: House },
   { path: PATHS.scored, title: 'Scored jobs', Icon: ListChecks },
+  { path: PATHS.applied, title: 'Applied', Icon: CircleCheck },
   { path: PATHS.settings, title: 'Settings', Icon: Settings },
   { path: PATHS.usage, title: 'Token use', Icon: ChartColumn },
 ]
